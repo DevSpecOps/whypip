@@ -128,9 +128,9 @@ def test_invalid_specifiers_are_rejected(value):
         PackagingSpecifierSet(value)
 
 
-def test_extremely_long_numeric_component_is_rejected_safely():
+def test_extremely_long_numeric_component_is_parsed_consistently():
     value = "1." + ("9" * 5000)
-    with pytest.raises(InvalidVersion):
-        Version(value)
-    with pytest.raises(ValueError):
-        PackagingVersion(value)
+    parsed = Version(value)
+    assert str(parsed) == value
+    assert parsed > Version("1.0")
+    assert parsed == Version(value)

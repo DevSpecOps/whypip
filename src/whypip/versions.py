@@ -14,11 +14,25 @@ class InvalidSpecifier(ValueError):
     """Raised when a version specifier does not follow PEP 440."""
 
 
-def _parse_integer(value: str, source: str) -> int:
-    try:
-        return int(value)
-    except (ValueError, OverflowError) as error:
-        raise InvalidVersion("Invalid PEP 440 version: {0!r}".format(source)) from error
+def _parse_integer(value: str) -> int:
+    result = 0
+    for offset in range(0, len(value), 1000):
+        chunk = value[offset : offset + 1000]
+        result = result * (10 ** len(chunk)) + int(chunk)
+    return result
+
+
+def _format_integer(value: int) -> str:
+    if value == 0:
+        return "0"
+    chunks = []
+    base = 10 ** 1000
+    while value:
+        value, remainder = divmod(value, base)
+        chunks.append(remainder)
+    return str(chunks[-1]) + "".join(
+        str(chunk).zfill(1000) for chunk in reversed(chunks[:-1])
+    )
 
 
 _VERSION_PATTERN = re.compile(
@@ -67,7 +81,7 @@ class Version:
             raise InvalidVersion("Invalid PEP 440 version: {0!r}".format(value))
 
         pre_label = match.group("pre_label")
-        pre_number = _parse_integer(match.group("pre_number") or "0", value)
+        pre_number = _parse_integer(match.group("pre_number") or "0")
         if pre_label is None:
             pre = None
         else:
@@ -81,24 +95,24 @@ class Version:
             pre = (normalized_label, pre_number)
 
         post_number = match.group("post_number_one") or match.group("post_number_two")
-        post = (_parse_integer(post_number or "0", value) if match.group("post") is not None else None)
+        post = (_parse_integer(post_number or "0") if match.group("post") is not None else None)
         dev_number = match.group("dev_number")
-        dev = (_parse_integer(dev_number or "0", value) if match.group("dev") is not None else None)
+        dev = (_parse_integer(dev_number or "0") if match.group("dev") is not None else None)
         local_value = match.group("local")
         local: Optional[Tuple[Union[int, str], ...]]
         if local_value is None:
             local = None
         else:
             local = tuple(
-                _parse_integer(part, value) if part.isdigit() else part.lower()
+                _parse_integer(part) if part.isdigit() else part.lower()
                 for part in _LOCAL_SEPARATOR_PATTERN.split(local_value)
             )
 
-        object.__setattr__(self, "epoch", _parse_integer(match.group("epoch") or "0", value))
+        object.__setattr__(self, "epoch", _parse_integer(match.group("epoch") or "0"))
         object.__setattr__(
             self,
             "release",
-            tuple(_parse_integer(part, value) for part in match.group("release").split(".")),
+            tuple(_parse_integer(part) for part in match.group("release").split(".")),
         )
         object.__setattr__(self, "pre", pre)
         object.__setattr__(self, "post", post)
@@ -160,16 +174,19 @@ class Version:
         return hash(self._key())
 
     def __str__(self) -> str:
-        value = "" if self.epoch == 0 else "{0}!".format(self.epoch)
-        value += ".".join(str(part) for part in self.release)
+        value = "" if self.epoch == 0 else "{0}!".format(_format_integer(self.epoch))
+        value += ".".join(_format_integer(part) for part in self.release)
         if self.pre is not None:
-            value += "{0}{1}".format(self.pre[0], self.pre[1])
+            value += "{0}{1}".format(self.pre[0], _format_integer(self.pre[1]))
         if self.post is not None:
-            value += ".post{0}".format(self.post)
+            value += ".post{0}".format(_format_integer(self.post))
         if self.dev is not None:
-            value += ".dev{0}".format(self.dev)
+            value += ".dev{0}".format(_format_integer(self.dev))
         if self.local is not None:
-            value += "+" + ".".join(str(part) for part in self.local)
+            value += "+" + ".".join(
+                _format_integer(part) if isinstance(part, int) else part
+                for part in self.local
+            )
         return value
 
     def __repr__(self) -> str:
@@ -297,8 +314,8 @@ class Specifier:
             upper_release = list(spec_version.release[:-1])
             upper_release[-1] += 1
             upper = Version(
-                ("{0}!".format(spec_version.epoch) if spec_version.epoch else "")
-                + ".".join(str(part) for part in upper_release)
+                ("{0}!".format(_format_integer(spec_version.epoch)) if spec_version.epoch else "")
+                + ".".join(_format_integer(part) for part in upper_release)
             )
             return version >= spec_version and _less_than(version, upper)
         return False
@@ -309,8 +326,8 @@ class Specifier:
 
 def _without_local(version: Version) -> Version:
     return Version(
-        ("{0}!".format(version.epoch) if version.epoch else "")
-        + ".".join(str(part) for part in version.release)
+        ("{0}!".format(_format_integer(version.epoch)) if version.epoch else "")
+        + ".".join(_format_integer(part) for part in version.release)
         + _pre_text(version)
         + _post_text(version)
         + _dev_text(version)
@@ -318,15 +335,15 @@ def _without_local(version: Version) -> Version:
 
 
 def _pre_text(version: Version) -> str:
-    return "" if version.pre is None else "{0}{1}".format(*version.pre)
+    return "" if version.pre is None else "{0}{1}".format(version.pre[0], _format_integer(version.pre[1]))
 
 
 def _post_text(version: Version) -> str:
-    return "" if version.post is None else ".post{0}".format(version.post)
+    return "" if version.post is None else ".post{0}".format(_format_integer(version.post))
 
 
 def _dev_text(version: Version) -> str:
-    return "" if version.dev is None else ".dev{0}".format(version.dev)
+    return "" if version.dev is None else ".dev{0}".format(_format_integer(version.dev))
 
 
 def _less_than(candidate: Version, upper: Version) -> bool:
