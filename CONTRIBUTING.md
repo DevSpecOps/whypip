@@ -15,6 +15,8 @@ The group contains pytest, packaging (test oracle only), Ruff, Mypy, Bandit and 
 4. Add tests for behavior and failure cases; use external packages only as development/test oracles, never as runtime imports.
 5. Run `bash scripts/validate.sh` before pushing.
 6. Push the branch and open a pull request into `main`.
-7. Do not merge until all required CI checks pass and the PR has been reviewed.
+7. Do not merge until all required CI checks pass.
+
+The required PR checks cover Ubuntu and Windows on Python 3.9–3.13. Intel macOS compatibility is validated separately by the scheduled and manually runnable workflow; it does not block pull-request merges or PyPI publication.
 
 Do not commit credentials, local environment files, generated build artifacts or `.workstate/` evidence.

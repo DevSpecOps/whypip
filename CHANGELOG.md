@@ -2,6 +2,14 @@
 
 All notable changes to whypip are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- Separate mandatory Linux/Windows PR and release checks from the Intel macOS compatibility matrix.
+- Run Intel macOS compatibility checks after updates to main, on release tags, weekly, and on manual dispatch without making hosted macOS runner availability a development or publication blocker.
+- Allow the release workflow to be manually dispatched against an existing tag, so a release can be retried without moving the tag.
+
 ## [0.1.0] — Unreleased
 
 ### Added
@@ -13,5 +21,5 @@ All notable changes to whypip are documented here.
 - Deterministic dependency graph, strongly connected component root detection, active dependency paths and optional-extra references.
 - Human-readable environment summary and explanations with versioned JSON output.
 - Stable CLI exit codes and both console-script and python -m invocation.
-- CI matrix for Linux, Windows and Intel macOS across Python 3.9–3.13.
+- Mandatory Linux/Windows CI matrix across Python 3.9–3.13, with separate Intel macOS compatibility validation.
 - Wheel/sdist validation, clean wheel installation, and PyPI Trusted Publishing workflow.

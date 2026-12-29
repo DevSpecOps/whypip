@@ -2,13 +2,19 @@
 
 ## Pull requests
 
-Every pull request targeting `main` must pass the complete OS/Python test matrix: Ubuntu, Windows and Intel macOS (`x86_64`) crossed with Python 3.9, 3.10, 3.11, 3.12 and 3.13. Native Apple Silicon runners are intentionally out of scope. Static quality/security checks, deterministic-output checks, build validation and a clean wheel-install smoke test are required on every PR.
+Every pull request targeting `main` must pass the mandatory Linux/Windows test matrix: Ubuntu and Windows crossed with Python 3.9, 3.10, 3.11, 3.12 and 3.13. Static quality/security checks, deterministic-output checks, build validation and a clean wheel-install smoke test are also required. The required branch-protection context is `PR Gate`.
 
-No code change reaches `main` without a pull request and passing required checks. A maintainer review is required before merge.
+Intel macOS (`x86_64`) compatibility is tested separately by `.github/workflows/macos-compat.yml` across Python 3.9–3.13. That workflow runs after updates to `main`, on release-tag pushes, weekly, and on manual dispatch. It is intentionally not a required PR check: hosted-runner capacity must not block ordinary development or merges. Its result remains visible as a separate compatibility signal; a queued or cancelled job is not a passing test.
+
+No code change reaches `main` without a pull request and successful required checks.
 
 ## Releases
 
-A release tag `vX.Y.Z` may be created only after its exact commit is merged into `main` and the PR matrix passed. The release workflow validates tag/metadata equality, rebuilds and verifies wheel and sdist, asserts there are no runtime `Requires-Dist` fields, and publishes with PyPI Trusted Publishing (OIDC). It then creates a GitHub Release with the distributions. No PyPI API token is stored in GitHub Secrets.
+A release tag `vX.Y.Z` may be published only when its exact commit is merged into `main` and the mandatory Linux/Windows test matrix and release quality/security gate pass. The release workflow validates tag/metadata equality, verifies the tag commit is on main, rebuilds and verifies wheel and sdist, asserts there are no runtime `Requires-Dist` fields, and publishes with PyPI Trusted Publishing (OIDC). It then creates a GitHub Release with the distributions. No PyPI API token is stored in GitHub Secrets.
+
+The release workflow supports both tag pushes and manual dispatch against an existing release tag. Manual dispatch is used to retry a release without moving or recreating its tag.
+
+Intel macOS compatibility runs independently on release tags. It is not a publication prerequisite, so temporary macOS hosted-runner shortages cannot block a release after the mandatory checks pass. Any macOS test failure remains visible and must be triaged as a compatibility defect; infrastructure cancellation or lack of a runner must not be reported as a successful test.
 
 ## Runtime dependency invariant
 

@@ -1,0 +1,87 @@
+name: Intel macOS Compatibility
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or release tag to validate
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-compat-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos-compat:
+    name: Intel macOS (Python ${{ matrix.python-version }})
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify Intel macOS architecture
+        run: |
+          python - <<'PY'
+          import platform
+          import sys
+
+          actual = platform.machine().lower()
+          print(f"macOS runner architecture: {actual}")
+          if actual != "x86_64":
+              print("Expected Intel macOS x86_64 runner", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+      - name: Install package and development test oracles
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-deps .
+          python -m pip install "pytest>=8,<9" "packaging>=24.1"
+      - name: Verify zero runtime dependencies
+        run: |
+          python - <<'PY'
+          from importlib import metadata
+
+          requirements = metadata.distribution("whypip").requires or []
+          print("Runtime requirements:", requirements)
+          assert requirements == [], requirements
+          PY
+          python -m pip check
+      - name: Run unit and differential tests
+        run: python -m pytest -q
+      - name: Verify installed CLI
+        run: |
+          python -m whypip --version
+          python -m whypip --json
+          whypip --version
+          whypip --json
+      - name: Record compatibility result
+        if: always()
+        env:
+          VALIDATION_REF: ${{ inputs.ref || github.ref }}
+          JOB_STATUS: ${{ job.status }}
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          {
+            echo "### Intel macOS compatibility"
+            echo "- Ref: $VALIDATION_REF"
+            echo "- Python: $PYTHON_VERSION"
+            echo "- Result: $JOB_STATUS"
+          } >> "$GITHUB_STEP_SUMMARY"
