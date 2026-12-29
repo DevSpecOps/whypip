@@ -13,7 +13,7 @@
 
 - PEP 440 version parsing and specifier evaluation.
 - Unsatisfied requirements, duplicate metadata, malformed METADATA and RECORD integrity checks.
-- Orphan detection and a safe uninstall-command suggestion (never uninstall automatically).
+- Conservative root/dependency assessment using `*.dist-info/REQUESTED` as positive evidence. Missing or unreadable markers remain `UNKNOWN`; no uninstall command is suggested from uncertain evidence and no package is ever removed automatically.
 
 ## v0.3.0 — Slim
 

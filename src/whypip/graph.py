@@ -19,6 +19,7 @@ from typing import (
 )
 
 from whypip.markers import default_environment, evaluate_marker, parse_marker
+from whypip.versions import InvalidSpecifier, SpecifierSet
 
 
 class GraphBuildError(RuntimeError):
@@ -43,6 +44,8 @@ class RequirementSpec:
     canonical_name: str
     extras: Tuple[str, ...]
     marker: Optional[str]
+    specifier: str = ""
+    url: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -218,19 +221,34 @@ def parse_requirement(requirement: str) -> RequirementSpec:
     name = match.group(1)
     raw_extras = match.group(2)
     tail = match.group(3).strip()
-    if tail and tail[0] not in "(<>=!~@":
-        raise GraphBuildError(
-            "Unexpected requirement syntax after {0!r}: {1}".format(name, tail)
-        )
-    extras = tuple(
-        sorted(
-            {
-                canonicalize_name(extra.strip())
-                for extra in raw_extras.split(",")
-                if extra.strip()
-            }
-        )
-    ) if raw_extras else ()
+    extras: Tuple[str, ...] = ()
+    if raw_extras is not None:
+        values = [value.strip() for value in raw_extras.split(",")]
+        if not values or any(not value for value in values):
+            raise GraphBuildError("Invalid empty extra in requirement: {0}".format(requirement))
+        try:
+            extras = tuple(sorted({canonicalize_name(value) for value in values}))
+        except ValueError as error:
+            raise GraphBuildError(str(error)) from error
+
+    specifier = ""
+    url: Optional[str] = None
+    if tail.startswith("@"):
+        url = tail[1:].strip()
+        if not url:
+            raise GraphBuildError("Direct URL requirement has no URL: {0}".format(requirement))
+    elif tail:
+        if tail.startswith("(") and tail.endswith(")"):
+            tail = tail[1:-1].strip()
+        try:
+            specifier = str(SpecifierSet(tail))
+        except InvalidSpecifier as error:
+            raise GraphBuildError(
+                "Invalid version specifier in requirement {0!r}: {1}".format(
+                    requirement, error
+                )
+            ) from error
+
     try:
         canonical = canonicalize_name(name)
         if marker:
@@ -242,6 +260,8 @@ def parse_requirement(requirement: str) -> RequirementSpec:
         canonical_name=canonical,
         extras=extras,
         marker=marker,
+        specifier=specifier,
+        url=url,
     )
 
 

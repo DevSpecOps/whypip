@@ -39,7 +39,15 @@ def test_parse_requirement_handles_extras_and_direct_urls():
     requirement = parse_requirement("requests[socks] @ https://example.invalid/pkg.whl")
     assert requirement.name == "requests"
     assert requirement.canonical_name == "requests"
+    assert requirement.extras == ("socks",)
+    assert requirement.url == "https://example.invalid/pkg.whl"
     assert parse_requirement("foo[bar,baz]>=1").name == "foo"
+
+
+def test_parse_requirement_preserves_pep440_specifier_sets():
+    requirement = parse_requirement("foo[bar]>=1.2,<2.0,!=1.5")
+    assert requirement.specifier == ">=1.2,<2.0,!=1.5"
+    assert requirement.extras == ("bar",)
 
 
 def test_graph_finds_all_root_to_target_paths_deterministically():
