@@ -1,9 +1,76 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT"
+
+export TMPDIR=/tmp
+export PYTHONPATH="$ROOT/src"
+
+for tool in uv pytest ruff mypy bandit actionlint; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    printf 'FAIL: required tool not found: %s\n' "$tool" >&2
+    exit 127
+  fi
+done
+
+TMP_ROOT="$(mktemp -d /tmp/whypip-validation.XXXXXX)"
+cleanup() {
+  rm -rf "$TMP_ROOT"
+}
+trap cleanup EXIT
+
+printf '\n=== UNIT AND DIFFERENTIAL TESTS ===\n'
+python -c 'import packaging, pytest; print("Development test oracles: available")'
 python -m pytest -q
+
+printf '\n=== STATIC QUALITY AND SECURITY ===\n'
 ruff check src tests scripts
 mypy src/whypip
 bandit -q -r src/whypip
 python -m compileall -q src/whypip
+actionlint
+
+printf '\n=== SOURCE AND WHEEL BUILD ===\n'
+mkdir -p "$TMP_ROOT/dist"
+uv run --no-project --python 3.11 --with build python -m build --outdir "$TMP_ROOT/dist"
+uv run --no-project --python 3.11 --with twine twine check "$TMP_ROOT/dist"/*
+uv run --no-project --python 3.11 --with check-wheel-contents check-wheel-contents "$TMP_ROOT/dist"/*.whl
+
+WHEEL="$(find "$TMP_ROOT/dist" -maxdepth 1 -name '*.whl' -print -quit)"
+if [[ -z "$WHEEL" ]]; then
+  printf 'FAIL: build did not produce a wheel.\n' >&2
+  exit 1
+fi
+
+python - "$WHEEL" <<'PY'
+from email.parser import Parser
+from pathlib import Path
+from zipfile import ZipFile
+import sys
+
+wheel = Path(sys.argv[1])
+with ZipFile(wheel) as archive:
+    metadata_name = next(
+        name for name in archive.namelist()
+        if name.endswith(".dist-info/METADATA")
+    )
+    metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
+    assert metadata.get("Name") == "whypip"
+    assert metadata.get("Version") == "0.1.0"
+    assert metadata.get("Requires-Python") == ">=3.9"
+    assert metadata.get_all("Requires-Dist", []) == []
+    print("Wheel metadata verified; runtime dependencies: []")
+PY
+
+printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
+uv venv --python "$(command -v python)" "$TMP_ROOT/wheel-venv"
+(
+  cd "$TMP_ROOT"
+  unset PYTHONPATH
+  uv pip install --python "$TMP_ROOT/wheel-venv/bin/python" --no-deps "$WHEEL"
+  uv pip check --python "$TMP_ROOT/wheel-venv/bin/python"
+  "$TMP_ROOT/wheel-venv/bin/whypip" --version
+  "$TMP_ROOT/wheel-venv/bin/whypip" --json
+)
+printf '\nPASS: local validation completed.\n'

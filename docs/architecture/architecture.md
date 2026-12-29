@@ -16,7 +16,7 @@ whypip is an offline-first CLI for inspecting Python distribution metadata and s
 
 Edges point from a requiring distribution to its dependency. A root is a source strongly-connected component in the condensed graph (not merely a node with zero in-degree); this permits environments containing dependency cycles. A reported explanation is a simple path from a source component to the requested distribution. Paths are deterministic and bounded to protect users from combinatorial output; truncation is reported explicitly rather than silently.
 
-Installed metadata does not record which extras a user originally selected. Therefore, an `extra == "name"` requirement must not be presented as an unconditional installed dependency. Extra-conditioned requirements are retained as optional metadata and reported separately.
+PEP 503 canonicalization collapses runs of separators and lowercases names. PyYAML and pyyaml are equivalent; py_yaml canonicalizes to py-yaml. When an installed requirement explicitly requests a package extra, whypip propagates that context. Otherwise, install-time extra selection is unknown and extra-conditioned requirements remain separate conditional references. The tool does not infer selected extras or invent multi-hop paths from them.
 
 ## Error and exit contract
 

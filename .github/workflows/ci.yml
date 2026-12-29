@@ -1,0 +1,157 @@
+name: whypip CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-matrix:
+    name: Tests (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15-intel]
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify Intel macOS runner
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import platform
+          import sys
+          actual = platform.machine().lower()
+          print(f"macOS runner architecture: {actual}")
+          if actual != "x86_64":
+              print("Expected Intel macOS x86_64 runner", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+      - name: Install package and development test oracles
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-deps .
+          python -m pip install "pytest>=8,<9" "packaging>=24.1"
+      - name: Verify zero runtime dependencies
+        shell: bash
+        run: |
+          python - <<'PY'
+          from importlib import metadata
+          distribution = metadata.distribution("whypip")
+          requirements = distribution.requires or []
+          print("Runtime requirements:", requirements)
+          assert requirements == [], requirements
+          PY
+          python -m pip check
+      - name: Run unit and differential tests
+        run: python -m pytest -q
+      - name: Verify installed CLI
+        run: |
+          python -m whypip --version
+          python -m whypip --json
+          whypip --version
+          whypip --json
+
+  quality:
+    name: Static Quality, Security and Wheel Validation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install project and validation tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-deps .
+          python -m pip install "pytest>=8,<9" "packaging>=24.1" ruff mypy bandit build twine check-wheel-contents
+      - name: Unit and differential tests
+        run: python -m pytest -q
+      - name: Ruff
+        run: ruff check src tests scripts
+      - name: Mypy
+        run: mypy src/whypip
+      - name: Bandit
+        run: bandit -q -r src/whypip
+      - name: Set up Go for actionlint
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Install actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Add actionlint to PATH
+        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Lint GitHub workflows
+        run: actionlint
+      - name: Compile all source
+        run: python -m compileall -q src/whypip
+      - name: Build wheel and source distribution
+        run: python -m build
+      - name: Validate distribution metadata
+        run: twine check dist/*
+      - name: Validate wheel contents
+        run: check-wheel-contents dist/*.whl
+      - name: Verify wheel metadata and runtime dependency invariant
+        run: |
+          python - <<'PY'
+          from email.parser import Parser
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel = next(Path("dist").glob("*.whl"))
+          with ZipFile(wheel) as archive:
+              metadata_name = next(
+                  name for name in archive.namelist()
+                  if name.endswith(".dist-info/METADATA")
+              )
+              metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
+              assert metadata["Name"] == "whypip"
+              assert metadata["Version"] == "0.1.0"
+              assert metadata["Requires-Python"] == ">=3.9"
+              assert metadata.get_all("Requires-Dist", []) == []
+              names = set(archive.namelist())
+              for expected in (
+                  "whypip/__init__.py", "whypip/__main__.py", "whypip/cli.py",
+                  "whypip/graph.py", "whypip/markers.py", "whypip/render.py",
+              ):
+                  assert expected in names, expected
+              print("Verified wheel:", wheel)
+              print("Runtime dependencies: []")
+          PY
+      - name: Install built wheel in a clean environment
+        run: |
+          python -m venv .wheel-test
+          .wheel-test/bin/python -m pip install --no-deps dist/*.whl
+          .wheel-test/bin/python -m pip check
+          .wheel-test/bin/whypip --version
+          .wheel-test/bin/whypip --json
+          .wheel-test/bin/python -c "import importlib.metadata as m; assert not (m.distribution('whypip').requires or [])"
+
+  pr-gate:
+    name: PR Gate
+    if: always()
+    needs: [test-matrix, quality]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every mandatory job to pass
+        env:
+          MATRIX_RESULT: ${{ needs.test-matrix.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+        run: |
+          test "$MATRIX_RESULT" = "success"
+          test "$QUALITY_RESULT" = "success"
+          echo "PASS: all 15 OS/Python jobs and quality gate succeeded."

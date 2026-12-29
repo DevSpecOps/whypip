@@ -1,5 +1,14 @@
 # Contributing
 
+## Local development environment
+
+Use uv to install the isolated development group. It is not included in wheel runtime metadata.
+
+    uv sync --group dev
+    uv run bash scripts/validate.sh
+
+The group contains pytest, packaging (test oracle only), Ruff, Mypy, Bandit and distribution-validation tools. The standalone actionlint binary is also required by the validation script.
+
 1. Start from an up-to-date `main`.
 2. Create a focused branch (`feature/...`, `fix/...`, or `docs/...`).
 3. Keep runtime code standard-library-only and Python 3.9 compatible.
