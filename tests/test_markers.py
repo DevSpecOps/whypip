@@ -149,6 +149,7 @@ def test_marker_variable_names_are_case_sensitive():
 
 def test_marker_boolean_keywords_are_case_insensitive():
     environment = default_environment()
+    environment.update({"sys_platform": "linux", "os_name": "posix"})
     assert evaluate_marker(
         'sys_platform == "linux" AND os_name == "posix"', environment
     )
