@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "whypip"
 version = "0.2.0"
-description = "Zero-runtime-dependency Python dependency graph inspector and environment diagnostics CLI"
+description = "Zero-runtime-dependency Python dependency graph, environment diagnostics, and import synchronization CLI"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"

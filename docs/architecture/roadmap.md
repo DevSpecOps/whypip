@@ -22,7 +22,7 @@
 - Optional isolated `python -X importtime` profiling for trusted environments.
 - `--max-mb` budget gate.
 
-## v0.4.0 — Sync (in development)
+## v0.4.0 — Sync (implemented)
 
 - AST-based import inventory and distribution mapping.
 - Python 3.9 metadata mapping fallback.
