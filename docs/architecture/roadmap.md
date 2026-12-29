@@ -1,0 +1,37 @@
+# Product roadmap
+
+## v0.1.0 — Dependency graph
+
+- Environment summary via `whypip`.
+- Root-to-target dependency explanations via `whypip <distribution>`.
+- PEP 503 canonical project names.
+- PEP 508 environment markers, with extras reported separately.
+- Human-readable deterministic tree and versioned `--json` output.
+- `python -m whypip` and `whypip` console entry point.
+
+## v0.2.0 — Doctor and orphans
+
+- PEP 440 version parsing and specifier evaluation.
+- Unsatisfied requirements, duplicate metadata, malformed METADATA and RECORD integrity checks.
+- Orphan detection and a safe uninstall-command suggestion (never uninstall automatically).
+
+## v0.3.0 — Slim
+
+- RECORD-based installed-file accounting and shared-file handling.
+- Exclusive and transitive reclaimable footprint estimates.
+- Optional isolated `python -X importtime` profiling for trusted environments.
+- `--max-mb` budget gate.
+
+## v0.4.0 — Sync
+
+- AST-based import inventory and distribution mapping.
+- Python 3.9 metadata mapping fallback.
+- Main/development dependency separation and `sync --check`.
+- Explicit reporting of dynamic imports that static analysis cannot resolve.
+
+## v1.0.0 — Stable API and policy
+
+- Stable public API and versioned JSON schema.
+- `[tool.whypip]` policy configuration.
+- Foreign-venv inspection without activation or importing target packages.
+- Compatibility audit and documented backwards-compatibility policy.
