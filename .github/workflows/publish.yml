@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to publish (for example v0.1.0)
+        description: Existing release tag to publish (for example v0.2.0)
         required: true
         type: string
 
@@ -68,6 +68,7 @@ jobs:
           python -m whypip --json
           whypip --version
           whypip --json
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'doctor', '--json'],capture_output=True,text=True); assert r.returncode in (0,1), (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
 
   quality:
     name: Release Quality and Security
@@ -155,6 +156,7 @@ jobs:
           .wheel-test/bin/python -m pip check
           .wheel-test/bin/whypip --version
           .wheel-test/bin/whypip --json
+          .wheel-test/bin/whypip doctor --json
       - name: Upload validated distributions
         uses: actions/upload-artifact@v4
         with:

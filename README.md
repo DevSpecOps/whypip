@@ -14,7 +14,7 @@ whypip explains why a distribution is installed by tracing dependency paths from
 
 ## Status
 
-The v0.1.0 dependency-graph release is published on PyPI. The next milestone adds environment diagnostics through `whypip doctor`; the v0.2.0 work is developed on a feature branch and will be released after its verification gates pass.
+The v0.1.0 dependency-graph release is published on PyPI. The v0.2.0 milestone adds environment diagnostics through `whypip doctor`, PEP 440 version/specifier evaluation and conservative root-evidence assessment. The release is built from a merged `main` commit and published only after the release verification gates pass.
 
 ## CI and release validation
 

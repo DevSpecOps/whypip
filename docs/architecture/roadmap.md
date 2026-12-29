@@ -9,7 +9,7 @@
 - Human-readable deterministic tree and versioned `--json` output.
 - `python -m whypip` and `whypip` console entry point.
 
-## v0.2.0 — Doctor and orphans
+## v0.2.0 — Doctor and orphans (implemented)
 
 - PEP 440 version parsing and specifier evaluation.
 - Unsatisfied requirements, duplicate metadata, malformed METADATA and RECORD integrity checks.
