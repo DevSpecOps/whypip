@@ -1,6 +1,7 @@
 # whypip
 
 [![CI](https://github.com/DevSpecOps/whypip/actions/workflows/ci.yml/badge.svg)](https://github.com/DevSpecOps/whypip/actions/workflows/ci.yml)
+[![Intel macOS Compatibility](https://github.com/DevSpecOps/whypip/actions/workflows/macos-compat.yml/badge.svg)](https://github.com/DevSpecOps/whypip/actions/workflows/macos-compat.yml)
 [![PyPI](https://img.shields.io/pypi/v/whypip)](https://pypi.org/project/whypip/)
 [![Python](https://img.shields.io/pypi/pyversions/whypip)](https://pypi.org/project/whypip/)
 [![License](https://img.shields.io/pypi/l/whypip)](LICENSE)
@@ -13,7 +14,11 @@ whypip explains why a distribution is installed by tracing dependency paths from
 
 ## Status
 
-The project is under active development. The first implementation milestone is v0.1.0 (dependency graph, environment markers, deterministic JSON and CLI). The first PyPI release will follow the v0.1.0 release gate and initial Trusted Publisher configuration.
+The project is under active development. The first implementation milestone is v0.1.0 (dependency graph, environment markers, deterministic JSON and CLI). The v0.1.0 release is prepared for publication through the PyPI Trusted Publishing workflow.
+
+## CI and release validation
+
+Pull requests and PyPI publication require the Ubuntu and Windows test matrix on Python 3.9–3.13, plus the quality/security and wheel-validation gate. Intel macOS (x86_64) compatibility is checked separately on updates to main, on release tags, weekly, and on manual dispatch. The macOS workflow covers Python 3.9–3.13 but does not block pull-request merges or publication when hosted runners are unavailable. A queued or cancelled macOS job is an infrastructure outcome, not a passing test. See the [release policy](docs/release-policy.md).
 
 ## Development install
 
