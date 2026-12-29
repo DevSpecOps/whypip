@@ -11,7 +11,8 @@ whypip is an offline-first CLI for inspecting Python distribution metadata and s
 - `markers`: parser/evaluator for the PEP 508 environment-marker grammar. Environment-specific branches are evaluated against the active interpreter; `extra`-conditioned edges remain distinguishable from unconditional active edges.
 - `render`: deterministic JSON and human-readable output; rendering does not mutate the graph.
 - `versions`: standard-library PEP 440 version parsing, ordering and specifier matching. `doctor`: METADATA/RECORD validation, dependency health checks, and conservative root-evidence assessment.
-- Future modules: `disk` and `ast_sync`.
+- `slim`: RECORD-based logical file accounting, shared-file de-duplication, dependency-closure reclaimable estimates, optional isolated import-time profiling and a fail-closed footprint budget gate.
+- Future module: `ast_sync`.
 
 ## Dependency graph semantics
 
@@ -36,3 +37,14 @@ The JSON contract includes a schema version and stable ordering. It excludes non
 ## Compatibility
 
 The source targets Python 3.9. Newer standard-library APIs must have explicit fallbacks when the project supports 3.9. The active environment is inspected without importing third-party distributions.
+
+
+## Disk footprint semantics
+
+`slim` counts the current logical byte size of files referenced by installed `RECORD` entries. File identity is de-duplicated by filesystem device/inode where available, with a normalized resolved-path fallback. Per-distribution exclusive and shared claims are reported separately; environment-wide unique footprint counts each file identity once.
+
+Transitive reclaimable estimates are emitted only for packages with positive `REQUESTED` evidence that are singleton source components. The target dependency closure is reduced by every other source component's reachable set. A file contributes only when every distribution claiming that file belongs to the reduced closure. This deliberately excludes ambiguous roots, dependency cycles, and files still claimed outside the candidate closure. Estimates do not imply that removal is safe and are not converted into package-manager commands.
+
+The `--max-mb` gate applies to the environment-wide unique RECORD footprint. Any coverage warning makes accounting incomplete and fails the gate, even when the observed byte count is below the requested limit.
+
+Import-time profiling runs recorded top-level modules in a separate `sys.executable -I -X importtime` process. This prevents the profiler from inheriting `PYTHONPATH` and user-site settings, but it is not a security sandbox: the imported package's code executes with the current user's permissions.

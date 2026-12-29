@@ -337,6 +337,7 @@ def _scan_record(
 def _load_distribution_records(
     distributions: Iterable[DoctorDistribution],
     findings: List[Finding],
+    validate_record: bool = True,
 ) -> List[_DistributionRecord]:
     records: List[_DistributionRecord] = []
     for distribution in distributions:
@@ -460,7 +461,8 @@ def _load_distribution_records(
                 requested_marker=requested_marker,
             )
         )
-        _scan_record(distribution, name or "<unknown>", findings)
+        if validate_record:
+            _scan_record(distribution, name or "<unknown>", findings)
     return records
 
 
@@ -663,6 +665,31 @@ def _assess_orphans(
             )
         )
     return tuple(assessments)
+
+
+def assess_root_evidence(
+    distributions: Optional[Iterable[DoctorDistribution]] = None,
+) -> Tuple[OrphanAssessment, ...]:
+    try:
+        source = list(
+            cast(
+                Iterable[DoctorDistribution],
+                importlib.metadata.distributions()
+                if distributions is None
+                else distributions,
+            )
+        )
+    except (OSError, ValueError) as error:
+        raise DoctorInspectionError(
+            "Cannot enumerate installed distributions: {0}".format(error)
+        ) from error
+
+    records = _load_distribution_records(source, [], validate_record=False)
+    by_name: Dict[str, List[_DistributionRecord]] = defaultdict(list)
+    for record in records:
+        if record.canonical_name is not None:
+            by_name[record.canonical_name].append(record)
+    return _assess_orphans(records, by_name)
 
 
 def run_doctor(

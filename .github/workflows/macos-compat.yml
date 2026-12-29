@@ -72,6 +72,7 @@ jobs:
           python -m whypip --json
           whypip --version
           whypip --json
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); assert json.loads(r.stdout)['schema_version']=='whypip.slim.v1'"
       - name: Record compatibility result
         if: always()
         env:

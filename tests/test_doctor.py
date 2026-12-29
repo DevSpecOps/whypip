@@ -5,7 +5,7 @@ import io
 from email.message import Message
 from pathlib import Path
 
-from whypip.doctor import doctor_data, render_doctor, run_doctor
+from whypip.doctor import assess_root_evidence, doctor_data, render_doctor, run_doctor
 
 
 class FakeDistribution:
@@ -222,3 +222,21 @@ def test_doctor_handles_variable_length_hash_algorithms(tmp_path):
     (package.root / "demo.dist-info" / "RECORD").write_text(package.record_text, encoding="utf-8")
     report = run_doctor([package])
     assert "record_unsupported_hash" in {item.code for item in report.findings}
+
+
+def test_assess_root_evidence_does_not_scan_record(tmp_path):
+    class RecordMustNotBeRead(FakeDistribution):
+        def read_text(self, filename):
+            if filename == "RECORD":
+                raise AssertionError("root evidence assessment must not scan RECORD")
+            return super().read_text(filename)
+
+    app = RecordMustNotBeRead(
+        tmp_path / "app", "application", requires=["framework"], requested=True
+    )
+    framework = RecordMustNotBeRead(tmp_path / "framework", "framework")
+
+    assessments = assess_root_evidence([app, framework])
+
+    statuses = {item.canonical_name: item.status for item in assessments}
+    assert statuses == {"application": "requested", "framework": "dependency"}

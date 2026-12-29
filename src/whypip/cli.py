@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
+import math
 import sys
-from typing import Optional, Sequence
+from typing import Optional, Sequence, cast
 
 from whypip import __version__
 from whypip.doctor import DoctorReport, doctor_data, render_doctor, run_doctor
@@ -13,6 +15,14 @@ from whypip.render import (
     render_json,
     render_summary,
     summary_data,
+)
+from whypip.slim import (
+    SlimDistribution,
+    SlimReport,
+    profile_imports,
+    render_slim,
+    run_slim,
+    slim_data,
 )
 
 
@@ -30,7 +40,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="whypip",
         description="Inspect Python distributions and explain dependency relationships.",
-        epilog="Run `whypip doctor --help` for environment health diagnostics.",
+        epilog="Run `whypip doctor --help` or `whypip slim --help` for environment diagnostics.",
     )
     parser.add_argument(
         "package",
@@ -52,6 +62,44 @@ def create_parser() -> argparse.ArgumentParser:
         "--version",
         action="version",
         version="whypip {0}".format(__version__),
+    )
+    return parser
+
+
+def _nonnegative_finite_float(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a number") from error
+    if not math.isfinite(parsed) or parsed < 0:
+        raise argparse.ArgumentTypeError("must be a finite non-negative number")
+    return parsed
+
+
+def create_slim_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whypip slim",
+        description="Estimate installed-file footprints and conservative transitive reclaimable size.",
+    )
+    parser.add_argument(
+        "package",
+        nargs="?",
+        help="limit the report to one installed distribution",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="emit deterministic machine-readable JSON",
+    )
+    parser.add_argument(
+        "--max-mb",
+        type=_nonnegative_finite_float,
+        help="fail when the unique RECORD footprint exceeds this decimal MB budget",
+    )
+    parser.add_argument(
+        "--profile-imports",
+        action="store_true",
+        help="opt in to executing the target package in an isolated import-time profiler",
     )
     return parser
 
@@ -142,10 +190,129 @@ def _canonical_or_none(value: str) -> Optional[str]:
         return None
 
 
+def _slim_main(argv: Sequence[str]) -> int:
+    parser = create_slim_parser()
+    arguments = parser.parse_args(argv)
+    target: Optional[str] = None
+    if arguments.package is not None:
+        try:
+            target = canonicalize_name(arguments.package)
+        except ValueError as error:
+            parser.error(str(error))
+    if arguments.profile_imports and target is None:
+        parser.error("--profile-imports requires a package argument")
+
+    try:
+        report = run_slim()
+    except Exception as error:
+        print("whypip: slim inspection failed: {0}".format(error), file=sys.stderr)
+        return 2
+
+    selected = None
+    if target is not None:
+        selected = next(
+            (item for item in report.packages if item.canonical_name == target),
+            None,
+        )
+        if selected is None:
+            if arguments.json:
+                payload = slim_data(report)
+                payload["target"] = target
+                payload["found"] = False
+                sys.stdout.write(render_json(payload))
+            else:
+                print("{0} is not installed.".format(target))
+            return 1
+        report = SlimReport(
+            distribution_count=report.distribution_count,
+            total_unique_bytes=report.total_unique_bytes,
+            total_claimed_bytes=report.total_claimed_bytes,
+            exclusive_bytes=report.exclusive_bytes,
+            shared_bytes=report.shared_bytes,
+            estimated_reclaimable_bytes=selected.transitive_reclaimable_bytes,
+            packages=(selected,),
+            warnings=report.warnings,
+            profile=None,
+        )
+
+    if arguments.profile_imports and selected is not None:
+        distribution = None
+        try:
+            for item in importlib.metadata.distributions():
+                name = item.metadata["Name"]
+                if name and canonicalize_name(name) == target:
+                    distribution = item
+                    break
+        except Exception as error:
+            print("whypip: cannot locate profile target: {0}".format(error), file=sys.stderr)
+            return 2
+        if distribution is None:
+            print("whypip: profile target disappeared during inspection.", file=sys.stderr)
+            return 2
+        profile = profile_imports(cast(SlimDistribution, distribution))
+        report = SlimReport(
+            distribution_count=report.distribution_count,
+            total_unique_bytes=report.total_unique_bytes,
+            total_claimed_bytes=report.total_claimed_bytes,
+            exclusive_bytes=report.exclusive_bytes,
+            shared_bytes=report.shared_bytes,
+            estimated_reclaimable_bytes=report.estimated_reclaimable_bytes,
+            packages=report.packages,
+            warnings=report.warnings,
+            profile=profile,
+        )
+
+    payload = slim_data(report)
+    if target is not None:
+        payload["target"] = target
+        payload["found"] = True
+    budget_failed = False
+    if arguments.max_mb is not None:
+        actual_mb = report.total_unique_bytes / 1_000_000
+        exceeded = actual_mb > arguments.max_mb
+        complete = not report.warnings
+        budget_failed = exceeded or not complete
+        payload["budget"] = {
+            "max_mb": arguments.max_mb,
+            "actual_mb": actual_mb,
+            "exceeded": exceeded,
+            "accounting_complete": complete,
+            "passed": not budget_failed,
+        }
+
+    if arguments.json:
+        sys.stdout.write(render_json(payload))
+    else:
+        print(render_slim(report))
+        if arguments.max_mb is not None:
+            actual_mb = report.total_unique_bytes / 1_000_000
+            if budget_failed:
+                if actual_mb > arguments.max_mb:
+                    print("Budget FAIL: {0:.3f} MB exceeds {1:.3f} MB.".format(
+                        actual_mb, arguments.max_mb
+                    ))
+                else:
+                    print("Budget FAIL: accounting is incomplete; observed {0:.3f} MB against {1:.3f} MB limit.".format(
+                        actual_mb, arguments.max_mb
+                    ))
+            else:
+                print("Budget PASS: {0:.3f} MB <= {1:.3f} MB.".format(
+                    actual_mb, arguments.max_mb
+                ))
+
+    if budget_failed:
+        return 1
+    if report.profile is not None and report.profile.status != "ok":
+        return 1
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     values = list(sys.argv[1:] if argv is None else argv)
     if values and values[0] == "doctor":
         return _doctor_main(values[1:])
+    if values and values[0] == "slim":
+        return _slim_main(values[1:])
     parser = create_parser()
     arguments = parser.parse_args(values)
     target: Optional[str] = None

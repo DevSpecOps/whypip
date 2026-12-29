@@ -69,6 +69,7 @@ jobs:
           whypip --version
           whypip --json
           python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'doctor', '--json'],capture_output=True,text=True); assert r.returncode in (0,1), (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.slim.v1'; print('Slim JSON smoke check passed')"
 
   quality:
     name: Release Quality and Security
@@ -157,6 +158,7 @@ jobs:
           .wheel-test/bin/whypip --version
           .wheel-test/bin/whypip --json
           .wheel-test/bin/whypip doctor --json
+          .wheel-test/bin/whypip slim --json
       - name: Upload validated distributions
         uses: actions/upload-artifact@v4
         with:

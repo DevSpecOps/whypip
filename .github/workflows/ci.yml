@@ -53,6 +53,7 @@ jobs:
           whypip --version
           whypip --json
           python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'doctor', '--json'],capture_output=True,text=True); assert r.returncode in (0,1), (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.slim.v1'; print('Slim JSON smoke check passed')"
 
   quality:
     name: Static Quality, Security and Wheel Validation
@@ -117,7 +118,7 @@ jobs:
               for expected in (
                   "whypip/__init__.py", "whypip/__main__.py", "whypip/cli.py",
                   "whypip/graph.py", "whypip/markers.py", "whypip/render.py",
-                  "whypip/doctor.py", "whypip/versions.py",
+                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py",
               ):
                   assert expected in names, expected
               print("Verified wheel:", wheel)
