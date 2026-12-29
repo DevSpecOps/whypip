@@ -1,4 +1,4 @@
-"""Zero-runtime-dependency Python dependency graph inspection."""
+"""Zero-runtime-dependency Python dependency and environment inspection."""
 
 __version__ = "0.1.0"
 

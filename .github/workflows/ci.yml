@@ -52,6 +52,7 @@ jobs:
           python -m whypip --json
           whypip --version
           whypip --json
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'doctor', '--json'],capture_output=True,text=True); assert r.returncode in (0,1), (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
 
   quality:
     name: Static Quality, Security and Wheel Validation
@@ -116,6 +117,7 @@ jobs:
               for expected in (
                   "whypip/__init__.py", "whypip/__main__.py", "whypip/cli.py",
                   "whypip/graph.py", "whypip/markers.py", "whypip/render.py",
+                  "whypip/doctor.py", "whypip/versions.py",
               ):
                   assert expected in names, expected
               print("Verified wheel:", wheel)
@@ -128,6 +130,12 @@ jobs:
           .wheel-test/bin/python -m pip check
           .wheel-test/bin/whypip --version
           .wheel-test/bin/whypip --json
+          set +e
+          .wheel-test/bin/whypip doctor --json > doctor.json
+          DOCTOR_STATUS=$?
+          set -e
+          test "$DOCTOR_STATUS" -le 1
+          python -c "import json; d=json.load(open('doctor.json', encoding='utf-8')); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
           .wheel-test/bin/python -c "import importlib.metadata as m; assert not (m.distribution('whypip').requires or [])"
 
   pr-gate:

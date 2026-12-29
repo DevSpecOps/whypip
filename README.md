@@ -14,7 +14,7 @@ whypip explains why a distribution is installed by tracing dependency paths from
 
 ## Status
 
-The project is under active development. The first implementation milestone is v0.1.0 (dependency graph, environment markers, deterministic JSON and CLI). The v0.1.0 release is prepared for publication through the PyPI Trusted Publishing workflow.
+The v0.1.0 dependency-graph release is published on PyPI. The next milestone adds environment diagnostics through `whypip doctor`; the v0.2.0 work is developed on a feature branch and will be released after its verification gates pass.
 
 ## CI and release validation
 
@@ -27,7 +27,7 @@ Pull requests and PyPI publication require the Ubuntu and Windows test matrix on
     uv sync --group dev
     uv run bash scripts/validate.sh
 
-For a local package install before the first PyPI publication:
+For a local installation from the source tree:
 
     python -m pip install --no-deps .
 
@@ -45,10 +45,20 @@ For a local package install before the first PyPI publication:
     # Bound the number of dependency paths
     whypip numpy --max-paths 32
 
+    # Diagnose dependencies, installed metadata and RECORD file integrity
+    whypip doctor
+
+    # Emit the versioned diagnostic report; --strict also fails on warnings
+    whypip doctor --json
+    whypip doctor --strict
+
+    # Limit diagnostic findings to one distribution
+    whypip doctor requests
+
     # Module invocation
     python -m whypip numpy
 
-The JSON output uses a versioned schema identifier, stable key ordering and deterministic package/path ordering. It does not include a wall-clock timestamp.
+The graph JSON output uses a versioned schema identifier, stable key ordering and deterministic package/path ordering. `whypip doctor --json` uses the independent `whypip.doctor.v1` schema. Neither output includes a wall-clock timestamp.
 
 ## Dependency and extras semantics
 
@@ -58,11 +68,19 @@ PEP 503 canonicalization collapses runs of separators into a single hyphen and l
 
 When an installed requirement explicitly requests a package extra, whypip propagates that extra context through the graph. Otherwise, installed metadata cannot reliably prove which extras were selected at installation time. Those conditional references are shown separately rather than presented as certain active dependency paths.
 
+## Environment diagnostics and orphan evidence
+
+`whypip doctor` validates installed METADATA and RECORD entries, checks active requirements for missing or incompatible distributions, detects duplicate distribution metadata, and compares recorded file sizes and hashes with installed files. It does not modify the environment or uninstall anything.
+
+Orphan assessment deliberately treats `*.dist-info/REQUESTED` as positive evidence that an installer explicitly requested a distribution. Packages reachable from those roots through active requirements are reported as dependencies. A missing marker is not proof of an orphan: such packages are reported as `unknown`, not as safe removal candidates. The assessment is conservative because installers other than pip may not preserve this marker or may represent installation intent differently.
+
+The default exit code is `1` for diagnostic errors; warnings are non-fatal unless `--strict` is set. A requested package that is not installed also returns `1`; inspection failures return `2`.
+
 ## Exit codes
 
-- 0: environment summary succeeded or the requested distribution is installed.
-- 1: the requested distribution is not installed (future diagnostic findings also use this code).
-- 2: invalid CLI input or an environment inspection error.
+- `0`: the requested graph query or environment summary succeeded; `doctor` found no errors (warnings are non-fatal by default).
+- `1`: a requested distribution is not installed, `doctor` found errors, or `doctor --strict` found warnings.
+- `2`: invalid CLI input or an environment inspection failure.
 
 ## Runtime contract
 
@@ -71,7 +89,7 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 ## Roadmap
 
 - v0.1.0 — dependency graph, PEP 503 names, PEP 508 markers, JSON and CLI.
-- v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and orphan detection.
+- v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment.
 - v0.3.0 — RECORD disk accounting and import-time profiling.
 - v0.4.0 — AST import inventory and dependency synchronization.
 - v1.0.0 — stable API, JSON schema, policy configuration and foreign-venv inspection.

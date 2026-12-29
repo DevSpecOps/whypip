@@ -4,13 +4,20 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Standard-library PEP 440 version parsing, ordering and specifier-set evaluation with development-only differential tests against `packaging`.
+- `whypip doctor` for dependency health, duplicate metadata, METADATA parsing defects and RECORD file/hash/size integrity checks.
+- Versioned `whypip.doctor.v1` JSON output, package-scoped diagnostics and a strict warning gate.
+- Conservative root/dependency assessment from explicit `*.dist-info/REQUESTED` evidence; packages without positive evidence remain `UNKNOWN`.
+
 ### Changed
 
 - Separate mandatory Linux/Windows PR and release checks from the Intel macOS compatibility matrix.
 - Run Intel macOS compatibility checks after updates to main, on release tags, weekly, and on manual dispatch without making hosted macOS runner availability a development or publication blocker.
 - Allow the release workflow to be manually dispatched against an existing tag, so a release can be retried without moving the tag.
 
-## [0.1.0] — Unreleased
+## [0.1.0] — 2026-12-29
 
 ### Added
 

@@ -60,7 +60,10 @@ with ZipFile(wheel) as archive:
     assert metadata.get("Version") == "0.1.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
-    print("Wheel metadata verified; runtime dependencies: []")
+    names = set(archive.namelist())
+    for expected in ("whypip/doctor.py", "whypip/versions.py"):
+        assert expected in names, expected
+    print("Wheel contains doctor and versions modules; runtime dependencies: []")
 PY
 
 printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
@@ -72,5 +75,22 @@ uv venv --python "$(command -v python)" "$TMP_ROOT/wheel-venv"
   uv pip check --python "$TMP_ROOT/wheel-venv/bin/python"
   "$TMP_ROOT/wheel-venv/bin/whypip" --version
   "$TMP_ROOT/wheel-venv/bin/whypip" --json
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" doctor --json > "$TMP_ROOT/doctor.json"
+  DOCTOR_STATUS=$?
+  set -e
+  if [[ "$DOCTOR_STATUS" -gt 1 ]]; then
+    printf 'FAIL: doctor returned inspection exit code %s.\n' "$DOCTOR_STATUS" >&2
+    exit "$DOCTOR_STATUS"
+  fi
+  python - "$TMP_ROOT/doctor.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert payload["schema_version"] == "whypip.doctor.v1"
+assert "summary" in payload and "findings" in payload
+print("Doctor JSON smoke check passed; findings:", len(payload["findings"]))
+PY
 )
 printf '\nPASS: local validation completed.\n'
