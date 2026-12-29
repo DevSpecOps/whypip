@@ -17,11 +17,13 @@ def test_runtime_imports_are_standard_library_only():
         "importlib",
         "hashlib",
         "io",
+        "math",
         "json",
         "os",
         "platform",
         "pathlib",
         "re",
+        "subprocess",
         "sys",
         "typing",
     }

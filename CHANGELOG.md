@@ -4,6 +4,12 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `whypip slim` for RECORD-based logical file-size accounting, shared-file de-duplication and conservative transitive reclaimable-footprint estimates.
+- Versioned `whypip.slim.v1` JSON output and a fail-closed decimal-MB `--max-mb` budget gate.
+- Opt-in isolated `python -I -X importtime` profiling for a selected installed distribution, with an execution warning and timeout.
+
 ## [0.2.0] — 2026-12-29
 
 ### Added

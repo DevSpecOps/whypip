@@ -55,10 +55,21 @@ For a local installation from the source tree:
     # Limit diagnostic findings to one distribution
     whypip doctor requests
 
+    # Inspect RECORD-based disk footprint and shared files
+    whypip slim
+    whypip slim requests
+    whypip slim --json
+
+    # Enforce a 500 decimal-MB environment footprint budget
+    whypip slim --max-mb 500
+
+    # Explicitly profile import time for a trusted installed package
+    whypip slim requests --profile-imports
+
     # Module invocation
     python -m whypip numpy
 
-The graph JSON output uses a versioned schema identifier, stable key ordering and deterministic package/path ordering. `whypip doctor --json` uses the independent `whypip.doctor.v1` schema. Neither output includes a wall-clock timestamp.
+The graph JSON output uses a versioned schema identifier, stable key ordering and deterministic package/path ordering. `whypip doctor --json` uses the independent `whypip.doctor.v1` schema; `whypip slim --json` uses `whypip.slim.v1`. The reports do not include a wall-clock timestamp.
 
 ## Dependency and extras semantics
 
@@ -76,10 +87,20 @@ Orphan assessment deliberately treats `*.dist-info/REQUESTED` as positive eviden
 
 The default exit code is `1` for diagnostic errors; warnings are non-fatal unless `--strict` is set. A requested package that is not installed also returns `1`; inspection failures return `2`.
 
+## Disk footprint and import-time profiling
+
+`whypip slim` reads installed `RECORD` entries and measures the current logical size of each referenced file. A shared file is counted once in the environment-wide unique footprint, while per-distribution output separates exclusive and shared claims. These are logical file sizes, not allocated filesystem blocks; files absent from `RECORD`, generated caches, and untracked files are outside the estimate. Missing or malformed `RECORD` data is reported as a coverage warning.
+
+The transitive reclaimable estimate is deliberately conservative. A package must have positive `REQUESTED` root evidence and be a singleton source component. Dependencies reachable from another graph root are excluded, and shared files are reclaimable only when every distribution claiming them is inside the candidate dependency closure. Unknown roots and dependency cycles receive no transitive reclaimable estimate. This is an estimate, not an uninstall recommendation; whypip never removes packages or generates uninstall commands.
+
+`--max-mb` compares the environment-wide unique `RECORD` footprint against a decimal-megabyte budget (1 MB = 1,000,000 bytes). It returns exit code `1` when the limit is exceeded or when accounting is incomplete, so an incomplete scan cannot pass a budget gate.
+
+`--profile-imports` requires a package argument and explicitly runs its recorded top-level import modules in a separate interpreter using `-I -X importtime`, with a 30-second timeout. Importing a package executes its code. Isolated mode is not a sandbox: use this option only for packages and environments you trust.
+
 ## Exit codes
 
 - `0`: the requested graph query or environment summary succeeded; `doctor` found no errors (warnings are non-fatal by default).
-- `1`: a requested distribution is not installed, `doctor` found errors, or `doctor --strict` found warnings.
+- `1`: a requested distribution is not installed, `doctor` found errors, `doctor --strict` found warnings, or `slim --max-mb` fails its budget/completeness gate.
 - `2`: invalid CLI input or an environment inspection failure.
 
 ## Runtime contract
@@ -90,7 +111,7 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 
 - v0.1.0 — dependency graph, PEP 503 names, PEP 508 markers, JSON and CLI.
 - v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment.
-- v0.3.0 — RECORD disk accounting and import-time profiling.
+- v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (in development).
 - v0.4.0 — AST import inventory and dependency synchronization.
 - v1.0.0 — stable API, JSON schema, policy configuration and foreign-venv inspection.
 

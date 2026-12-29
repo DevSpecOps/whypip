@@ -61,9 +61,9 @@ with ZipFile(wheel) as archive:
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
-    for expected in ("whypip/doctor.py", "whypip/versions.py"):
+    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py"):
         assert expected in names, expected
-    print("Wheel contains doctor and versions modules; runtime dependencies: []")
+    print("Wheel contains doctor, versions and slim modules; runtime dependencies: []")
 PY
 
 printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
@@ -75,6 +75,8 @@ uv venv --python "$(command -v python)" "$TMP_ROOT/wheel-venv"
   uv pip check --python "$TMP_ROOT/wheel-venv/bin/python"
   "$TMP_ROOT/wheel-venv/bin/whypip" --version
   "$TMP_ROOT/wheel-venv/bin/whypip" --json
+  "$TMP_ROOT/wheel-venv/bin/whypip" slim --json > "$TMP_ROOT/slim.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.slim.v1"; assert "summary" in d and "packages" in d; print("Slim JSON smoke check passed")' "$TMP_ROOT/slim.json"
   set +e
   "$TMP_ROOT/wheel-venv/bin/whypip" doctor --json > "$TMP_ROOT/doctor.json"
   DOCTOR_STATUS=$?
