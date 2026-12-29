@@ -24,6 +24,8 @@ def test_runtime_imports_are_standard_library_only():
         "pathlib",
         "re",
         "subprocess",
+        "sysconfig",
+        "tokenize",
         "sys",
         "typing",
     }

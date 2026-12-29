@@ -8,28 +8,38 @@
 
 **A zero-runtime-dependency Python dependency graph inspector and virtual-environment diagnostic CLI for Python 3.9+.**
 
-whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. The roadmap adds environment health diagnostics, orphan detection, disk-footprint analysis and AST-based import synchronization.
+whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also provides environment diagnostics and RECORD-based disk-footprint estimates; AST-based import inventory and dependency synchronization are the next development milestone.
 
 > **Zero runtime dependencies are a release invariant.** The installed application uses only the Python standard library. Build, test, lint and security tools are development-only and are never declared as runtime dependencies.
 
 ## Status
 
-The v0.1.0 dependency-graph release is published on PyPI. The v0.2.0 milestone adds environment diagnostics through `whypip doctor`, PEP 440 version/specifier evaluation and conservative root-evidence assessment. The release is built from a merged `main` commit and published only after the release verification gates pass.
+The current PyPI release is v0.1.0; install it with `python -m pip install whypip`. The `main` branch contains the v0.2 feature set (environment diagnostics through `whypip doctor`, PEP 440 version/specifier evaluation and conservative root-evidence assessment) and the v0.3 feature set (`whypip slim` disk-footprint analysis). Merging features into `main` does not publish a PyPI release: versioned releases are tagged and published separately after the release verification gates pass.
 
 ## CI and release validation
 
 Pull requests and PyPI publication require the Ubuntu and Windows test matrix on Python 3.9–3.13, plus the quality/security and wheel-validation gate. Intel macOS (x86_64) compatibility is checked separately on updates to main, on release tags, weekly, and on manual dispatch. The macOS workflow covers Python 3.9–3.13 but does not block pull-request merges or publication when hosted runners are unavailable. A queued or cancelled macOS job is an infrastructure outcome, not a passing test. See the [release policy](docs/release-policy.md).
 
-## Development install
+## Installation
 
-    git clone https://github.com/DevSpecOps/whypip.git
-    cd whypip
-    uv sync --group dev
-    uv run bash scripts/validate.sh
+Requires Python 3.9 or newer. Install the published package from PyPI:
 
-For a local installation from the source tree:
+```bash
+python -m pip install whypip
+```
 
-    python -m pip install --no-deps .
+## Development setup
+
+Clone the repository and synchronize its development environment:
+
+```bash
+git clone https://github.com/DevSpecOps/whypip.git
+cd whypip
+uv sync --group dev
+uv run bash scripts/validate.sh
+```
+
+`uv sync` creates `.venv` when it does not exist, installs whypip as an editable project, and installs the `dev` dependency group from `pyproject.toml` / `uv.lock`.
 
 ## Usage
 
@@ -66,6 +76,14 @@ For a local installation from the source tree:
     # Explicitly profile import time for a trusted installed package
     whypip slim requests --profile-imports
 
+    # Inventory imports without executing project code
+    whypip imports .
+    whypip imports . --json
+
+    # Check runtime and development dependency declarations
+    whypip sync --check .
+    whypip sync --check . --json
+
     # Module invocation
     python -m whypip numpy
 
@@ -78,6 +96,16 @@ A root is a source strongly connected component in the condensed dependency grap
 PEP 503 canonicalization collapses runs of separators into a single hyphen and lowercases the result. For example, PyYAML and pyyaml are equivalent; py_yaml canonicalizes to py-yaml.
 
 When an installed requirement explicitly requests a package extra, whypip propagates that extra context through the graph. Otherwise, installed metadata cannot reliably prove which extras were selected at installation time. Those conditional references are shown separately rather than presented as certain active dependency paths.
+
+## Import inventory and dependency synchronization
+
+**whypip imports** scans Python source with the AST and reports import locations, runtime/development area, and module-to-distribution mappings. It never imports or executes project source files. Literal calls to dynamic import functions are resolved when possible; expressions whose module names depend on runtime values are listed separately as unresolved dynamic imports.
+
+The mapping uses Python's installed module-to-distribution metadata where available. On Python 3.9, where that API is unavailable, whypip falls back to distribution top-level metadata and RECORD paths. Namespace packages may map to multiple distributions; ambiguous and unmapped names remain explicit rather than being guessed.
+
+**whypip sync --check** compares imports from runtime source with project dependencies and imports from tests/scripts or TYPE_CHECKING blocks with the dev dependency group. Runtime dependencies also satisfy development imports, so they do not need to be duplicated in the dev group. Declared dependencies that are not directly imported are not treated as errors because build, lint and CI tools may be invoked from shell scripts.
+
+The check is read-only. It returns a failure when a statically discovered dependency is undeclared, a module cannot be mapped unambiguously, the source scan has errors, a non-literal dynamic import prevents a complete result, or runtime dependencies are declared dynamically and therefore cannot be verified. It does not rewrite pyproject.toml or install packages. JSON output uses the whypip.imports.v1 and whypip.sync.v1 schemas.
 
 ## Environment diagnostics and orphan evidence
 
@@ -100,7 +128,7 @@ The transitive reclaimable estimate is deliberately conservative. A package must
 ## Exit codes
 
 - `0`: the requested graph query or environment summary succeeded; `doctor` found no errors (warnings are non-fatal by default).
-- `1`: a requested distribution is not installed, `doctor` found errors, `doctor --strict` found warnings, or `slim --max-mb` fails its budget/completeness gate.
+- `1`: a requested distribution is not installed, doctor reports errors, strict doctor finds warnings, slim exceeds or cannot complete its budget gate, imports finds source-scan issues, or sync --check finds a mismatch/incomplete analysis.
 - `2`: invalid CLI input or an environment inspection failure.
 
 ## Runtime contract
@@ -109,10 +137,10 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 
 ## Roadmap
 
-- v0.1.0 — dependency graph, PEP 503 names, PEP 508 markers, JSON and CLI.
-- v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment.
-- v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (in development).
-- v0.4.0 — AST import inventory and dependency synchronization.
+- v0.1.0 — dependency graph, PEP 503 names, PEP 508 markers, JSON and CLI (published on PyPI).
+- v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment (implemented on `main`).
+- v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (implemented on `main`).
+- v0.4.0 — AST import inventory and dependency synchronization (in development).
 - v1.0.0 — stable API, JSON schema, policy configuration and foreign-venv inspection.
 
 See the detailed roadmap, architecture and release policy in docs/.

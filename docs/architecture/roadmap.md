@@ -15,14 +15,14 @@
 - Unsatisfied requirements, duplicate metadata, malformed METADATA and RECORD integrity checks.
 - Conservative root/dependency assessment using `*.dist-info/REQUESTED` as positive evidence. Missing or unreadable markers remain `UNKNOWN`; no uninstall command is suggested from uncertain evidence and no package is ever removed automatically.
 
-## v0.3.0 — Slim
+## v0.3.0 — Slim (implemented)
 
 - RECORD-based installed-file accounting and shared-file handling.
 - Exclusive and transitive reclaimable footprint estimates.
 - Optional isolated `python -X importtime` profiling for trusted environments.
 - `--max-mb` budget gate.
 
-## v0.4.0 — Sync
+## v0.4.0 — Sync (in development)
 
 - AST-based import inventory and distribution mapping.
 - Python 3.9 metadata mapping fallback.
