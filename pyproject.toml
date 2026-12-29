@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "whypip"
-version = "0.2.0"
-description = "Zero-runtime-dependency Python dependency graph, environment diagnostics, and import synchronization CLI"
+version = "1.0.0"
+description = "Zero-runtime-dependency Python dependency graph and environment inspection CLI and API"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -24,7 +24,7 @@ keywords = [
   "mlops",
 ]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Intended Audience :: Information Technology",
@@ -61,6 +61,10 @@ dev = [
   "twine>=6.1",
   "check-wheel-contents>=0.6",
 ]
+
+[tool.whypip]
+max_paths = 256
+doctor_strict = false
 
 [tool.setuptools]
 package-dir = { "" = "src" }

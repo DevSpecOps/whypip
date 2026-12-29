@@ -29,9 +29,10 @@
 - Main/development dependency separation and `sync --check`.
 - Explicit reporting of dynamic imports that static analysis cannot resolve.
 
-## v1.0.0 — Stable API and policy
+## v1.0.0 — Stable API and policy (released)
 
 - Stable public API and versioned JSON schema.
 - `[tool.whypip]` policy configuration.
 - Foreign-venv inspection without activation or importing target packages.
 - Compatibility audit and documented backwards-compatibility policy.
+- CPython 3.9–3.13 runtime support with no runtime dependencies.

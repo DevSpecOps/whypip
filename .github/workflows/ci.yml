@@ -120,7 +120,7 @@ jobs:
               for expected in (
                   "whypip/__init__.py", "whypip/__main__.py", "whypip/cli.py",
                   "whypip/graph.py", "whypip/markers.py", "whypip/render.py",
-                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py",
+                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py",
               ):
                   assert expected in names, expected
               print("Verified wheel:", wheel)
@@ -146,6 +146,12 @@ jobs:
           .wheel-test/bin/whypip imports "$SMOKE_ROOT" --json > imports.json
           .wheel-test/bin/whypip sync --check "$SMOKE_ROOT" --json > sync.json
           python -c "import json; i=json.load(open('imports.json', encoding='utf-8')); s=json.load(open('sync.json', encoding='utf-8')); assert i['schema_version']=='whypip.imports.v1'; assert s['schema_version']=='whypip.sync.v1' and s['passed']; print('Imports and sync clean-wheel smoke checks passed')"
+          VENV_ROOT="$SMOKE_ROOT/foreign-venv"
+          python -m venv "$VENV_ROOT"
+          .wheel-test/bin/whypip --venv "$VENV_ROOT" --json > foreign-venv.json
+          .wheel-test/bin/whypip doctor --venv "$VENV_ROOT" --json > foreign-doctor.json
+          .wheel-test/bin/whypip slim --venv "$VENV_ROOT" --json > foreign-slim.json
+          python -c "import json; e=json.load(open('foreign-venv.json', encoding='utf-8')); d=json.load(open('foreign-doctor.json', encoding='utf-8')); s=json.load(open('foreign-slim.json', encoding='utf-8')); assert e['environment']['kind']=='venv' and not e['environment']['activated'] and not e['environment']['target_packages_imported']; assert d['environment']['root']==e['environment']['root']; assert s['environment']['root']==e['environment']['root']; print('Foreign venv metadata-only wheel smoke checks passed')"
           .wheel-test/bin/python -c "import importlib.metadata as m; assert not (m.distribution('whypip').requires or [])"
 
   pr-gate:

@@ -14,6 +14,9 @@ whypip is an offline-first CLI for inspecting Python distribution metadata and s
 - `doctor`: METADATA/RECORD validation, dependency health checks, and conservative root-evidence assessment.
 - `slim`: RECORD-based logical file accounting, shared-file de-duplication, dependency-closure reclaimable estimates, optional isolated import-time profiling and a fail-closed footprint budget gate.
 - ast_sync: AST-only source import inventory, module-to-distribution mapping, and read-only dependency declaration checks.
+- environment: metadata-only foreign-venv discovery, safe site-packages path expansion, and target marker environment construction.
+- policy: validated stdlib-only parsing of the supported `[tool.whypip]` policy keys.
+- api: stable programmatic inspection entry points for graph, doctor, slim and foreign venv metadata.
 
 ## Dependency graph semantics
 
@@ -59,3 +62,16 @@ Module-to-distribution mapping uses importlib.metadata.packages_distributions wh
 The sync check compares runtime-source imports with project.dependencies and development/test plus TYPE_CHECKING imports with dependency-groups.dev. A runtime declaration also satisfies development imports; build and lint dependencies that are only invoked by shell/CI are not considered stale merely because Python source does not import them. The operation is read-only and never rewrites pyproject.toml.
 
 The dependency declaration reader supports string arrays for project.dependencies and dependency-groups.dev. Unsupported group-include entries, dynamically declared runtime dependencies, or malformed arrays are reported as declaration issues. Unresolved dynamic imports, unmapped/ambiguous modules, and source scan issues make the check incomplete and cause a non-zero result rather than a false pass.
+
+
+## Public API and policy configuration
+
+The supported programmatic entry points are exported from the `whypip` package: `inspect_graph`, `inspect_doctor`, `inspect_slim`, and `inspect_venv`. They accept explicit distribution snapshots and marker-environment overrides where applicable. Inspection functions are read-only and do not uninstall or modify packages.
+
+The `[tool.whypip]` configuration supports `max_paths`, `doctor_strict`, and `slim_max_mb`. Explicit CLI options take precedence. Configuration parsing is intentionally limited to these scalar values and uses the standard library, preserving Python 3.9 compatibility without a TOML runtime dependency.
+
+## Foreign virtual-environment boundary
+
+Foreign venv discovery reads `pyvenv.cfg` and distribution metadata from venv-local site-packages directories. It never activates or executes the target interpreter and never imports target packages. It reads path-only `.pth` entries only when they resolve inside the selected venv. Executable `.pth` lines and external paths are excluded and surfaced as warnings.
+
+When system site-packages are enabled, they are not automatically added to the target scan. The report warns that the resulting snapshot omits base-interpreter distributions. Target Python marker values come from `pyvenv.cfg`; OS/platform marker values reflect the host on which whypip is running. Missing implementation or patch-version details are separated into marker warnings, so they do not falsely fail a RECORD byte-budget check. Unknown target details are not inferred by executing the target interpreter.
