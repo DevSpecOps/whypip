@@ -54,6 +54,8 @@ jobs:
           whypip --json
           python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'doctor', '--json'],capture_output=True,text=True); assert r.returncode in (0,1), (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
           python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.slim.v1'; print('Slim JSON smoke check passed')"
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'imports', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.imports.v1'; print('Import inventory smoke check passed')"
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'sync', '--check', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.sync.v1' and d['passed']; print('Dependency sync smoke check passed')"
 
   quality:
     name: Static Quality, Security and Wheel Validation
@@ -118,7 +120,7 @@ jobs:
               for expected in (
                   "whypip/__init__.py", "whypip/__main__.py", "whypip/cli.py",
                   "whypip/graph.py", "whypip/markers.py", "whypip/render.py",
-                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py",
+                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py",
               ):
                   assert expected in names, expected
               print("Verified wheel:", wheel)
@@ -137,6 +139,13 @@ jobs:
           set -e
           test "$DOCTOR_STATUS" -le 1
           python -c "import json; d=json.load(open('doctor.json', encoding='utf-8')); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
+          SMOKE_ROOT="$RUNNER_TEMP/whypip-clean-wheel-smoke"
+          mkdir -p "$SMOKE_ROOT/src"
+          printf '%s\n' '[project]' 'name = "whypip-clean-wheel-smoke"' 'version = "0.0.0"' 'dependencies = []' '' '[dependency-groups]' 'dev = []' > "$SMOKE_ROOT/pyproject.toml"
+          printf '%s\n' 'import json' > "$SMOKE_ROOT/src/app.py"
+          .wheel-test/bin/whypip imports "$SMOKE_ROOT" --json > imports.json
+          .wheel-test/bin/whypip sync --check "$SMOKE_ROOT" --json > sync.json
+          python -c "import json; i=json.load(open('imports.json', encoding='utf-8')); s=json.load(open('sync.json', encoding='utf-8')); assert i['schema_version']=='whypip.imports.v1'; assert s['schema_version']=='whypip.sync.v1' and s['passed']; print('Imports and sync clean-wheel smoke checks passed')"
           .wheel-test/bin/python -c "import importlib.metadata as m; assert not (m.distribution('whypip').requires or [])"
 
   pr-gate:

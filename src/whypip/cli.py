@@ -4,9 +4,10 @@ import argparse
 import importlib.metadata
 import math
 import sys
+from pathlib import Path
 from typing import Optional, Sequence, cast
 
-from whypip import __version__
+from whypip import __version__, ast_sync
 from whypip.doctor import DoctorReport, doctor_data, render_doctor, run_doctor
 from whypip.graph import build_graph, canonicalize_name
 from whypip.render import (
@@ -40,7 +41,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="whypip",
         description="Inspect Python distributions and explain dependency relationships.",
-        epilog="Run `whypip doctor --help` or `whypip slim --help` for environment diagnostics.",
+        epilog="Use doctor, slim, imports or sync --check for project diagnostics.",
     )
     parser.add_argument(
         "package",
@@ -313,6 +314,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _doctor_main(values[1:])
     if values and values[0] == "slim":
         return _slim_main(values[1:])
+    if values and values[0] == "imports":
+        return _imports_main(values[1:])
+    if values and values[0] == "sync":
+        return _sync_main(values[1:])
     parser = create_parser()
     arguments = parser.parse_args(values)
     target: Optional[str] = None
@@ -340,6 +345,82 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(render_explanation(graph, target, active, optional, truncated))
     return 0 if target in graph.distributions else 1
 
+
+def create_imports_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whypip imports",
+        description="Inventory Python imports using AST without executing project source.",
+    )
+    parser.add_argument(
+        "project_root",
+        nargs="?",
+        type=Path,
+        default=Path("."),
+        help="project directory to scan (default: current directory)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="emit versioned machine-readable JSON",
+    )
+    return parser
+
+
+def create_sync_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whypip sync",
+        description="Compare statically discovered imports with project dependency declarations.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        required=True,
+        help="check runtime and development declarations without modifying files",
+    )
+    parser.add_argument(
+        "project_root",
+        nargs="?",
+        type=Path,
+        default=Path("."),
+        help="project directory to inspect (default: current directory)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="emit versioned machine-readable JSON",
+    )
+    return parser
+
+
+def _imports_main(argv: Sequence[str]) -> int:
+    parser = create_imports_parser()
+    arguments = parser.parse_args(argv)
+    try:
+        inventory = ast_sync.scan_project_imports(arguments.project_root)
+        inventory = ast_sync.map_import_inventory(inventory, arguments.project_root)
+    except Exception as error:
+        print("whypip: import inventory failed: {0}".format(error), file=sys.stderr)
+        return 2
+    if arguments.json:
+        sys.stdout.write(render_json(ast_sync.inventory_data(inventory)))
+    else:
+        print(ast_sync.render_import_inventory(inventory))
+    return 1 if inventory.issues else 0
+
+
+def _sync_main(argv: Sequence[str]) -> int:
+    parser = create_sync_parser()
+    arguments = parser.parse_args(argv)
+    try:
+        report = ast_sync.run_sync_check(arguments.project_root)
+    except Exception as error:
+        print("whypip: dependency sync check failed: {0}".format(error), file=sys.stderr)
+        return 2
+    if arguments.json:
+        sys.stdout.write(render_json(ast_sync.sync_data(report)))
+    else:
+        print(ast_sync.render_sync_report(report))
+    return 0 if report.passed else 1
 
 if __name__ == "__main__":
     raise SystemExit(main())

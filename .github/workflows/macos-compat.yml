@@ -73,6 +73,8 @@ jobs:
           whypip --version
           whypip --json
           python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); assert json.loads(r.stdout)['schema_version']=='whypip.slim.v1'"
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'imports', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); assert json.loads(r.stdout)['schema_version']=='whypip.imports.v1'"
+          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'sync', '--check', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.sync.v1' and d['passed']"
       - name: Record compatibility result
         if: always()
         env:

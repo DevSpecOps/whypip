@@ -61,9 +61,9 @@ with ZipFile(wheel) as archive:
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
-    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py"):
+    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py"):
         assert expected in names, expected
-    print("Wheel contains doctor, versions and slim modules; runtime dependencies: []")
+    print("Wheel contains doctor, versions, slim and ast_sync modules; runtime dependencies: []")
 PY
 
 printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
@@ -77,6 +77,12 @@ uv venv --python "$(command -v python)" "$TMP_ROOT/wheel-venv"
   "$TMP_ROOT/wheel-venv/bin/whypip" --json
   "$TMP_ROOT/wheel-venv/bin/whypip" slim --json > "$TMP_ROOT/slim.json"
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.slim.v1"; assert "summary" in d and "packages" in d; print("Slim JSON smoke check passed")' "$TMP_ROOT/slim.json"
+  mkdir -p "$TMP_ROOT/import-smoke/src"
+  printf '%s\n' '[project]' 'name = "whypip-import-smoke"' 'version = "0.0.0"' 'dependencies = []' '' '[dependency-groups]' 'dev = []' > "$TMP_ROOT/import-smoke/pyproject.toml"
+  printf '%s\n' 'import json' > "$TMP_ROOT/import-smoke/src/app.py"
+  "$TMP_ROOT/wheel-venv/bin/whypip" imports "$TMP_ROOT/import-smoke" --json > "$TMP_ROOT/imports.json"
+  "$TMP_ROOT/wheel-venv/bin/whypip" sync --check "$TMP_ROOT/import-smoke" --json > "$TMP_ROOT/sync.json"
+  python -c 'import json,sys; i=json.load(open(sys.argv[1], encoding="utf-8")); s=json.load(open(sys.argv[2], encoding="utf-8")); assert i["schema_version"] == "whypip.imports.v1"; assert s["schema_version"] == "whypip.sync.v1" and s["passed"]; print("Imports and sync clean-wheel smoke checks passed")' "$TMP_ROOT/imports.json" "$TMP_ROOT/sync.json"
   set +e
   "$TMP_ROOT/wheel-venv/bin/whypip" doctor --json > "$TMP_ROOT/doctor.json"
   DOCTOR_STATUS=$?

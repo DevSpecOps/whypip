@@ -10,9 +10,10 @@ whypip is an offline-first CLI for inspecting Python distribution metadata and s
 - `graph`: installed distribution snapshot, PEP 503 name canonicalization, dependency edge extraction and root-to-target path discovery.
 - `markers`: parser/evaluator for the PEP 508 environment-marker grammar. Environment-specific branches are evaluated against the active interpreter; `extra`-conditioned edges remain distinguishable from unconditional active edges.
 - `render`: deterministic JSON and human-readable output; rendering does not mutate the graph.
-- `versions`: standard-library PEP 440 version parsing, ordering and specifier matching. `doctor`: METADATA/RECORD validation, dependency health checks, and conservative root-evidence assessment.
+- `versions`: standard-library PEP 440 version parsing, ordering and specifier matching.
+- `doctor`: METADATA/RECORD validation, dependency health checks, and conservative root-evidence assessment.
 - `slim`: RECORD-based logical file accounting, shared-file de-duplication, dependency-closure reclaimable estimates, optional isolated import-time profiling and a fail-closed footprint budget gate.
-- Future module: `ast_sync`.
+- ast_sync: AST-only source import inventory, module-to-distribution mapping, and read-only dependency declaration checks.
 
 ## Dependency graph semantics
 
@@ -28,9 +29,9 @@ A present `*.dist-info/REQUESTED` file is positive evidence that a distribution 
 
 ## Error and exit contract
 
-- `0`: successful inspection; requested distribution exists and output is complete, or environment summary succeeded.
-- `1`: requested distribution is not installed or a future diagnostic finding is present.
-- `2`: invalid CLI input, malformed/unreadable installed metadata, or inspection failure.
+- `0`: graph/environment inspection succeeded; import inventory has no source-scan issues; doctor found no errors; or sync --check passed completely.
+- `1`: a requested distribution is not installed, doctor reports errors (or strict mode finds warnings), slim fails its budget/completeness gate, imports finds source-scan issues, or sync --check finds missing/ambiguous/unmapped dependencies or unresolved analysis.
+- `2`: invalid CLI input or an inspection failure.
 
 The JSON contract includes a schema version and stable ordering. It excludes nondeterministic timestamps and absolute file ordering where they are not part of the requested result.
 
@@ -48,3 +49,13 @@ Transitive reclaimable estimates are emitted only for packages with positive `RE
 The `--max-mb` gate applies to the environment-wide unique RECORD footprint. Any coverage warning makes accounting incomplete and fails the gate, even when the observed byte count is below the requested limit.
 
 Import-time profiling runs recorded top-level modules in a separate `sys.executable -I -X importtime` process. This prevents the profiler from inheriting `PYTHONPATH` and user-site settings, but it is not a security sandbox: the imported package's code executes with the current user's permissions.
+
+## Import inventory and dependency synchronization
+
+The import scanner parses source files with ast.parse and does not import or execute the project being inspected. Each reference retains its file, line, runtime/development area, and TYPE_CHECKING context. Literal dynamic-import calls are recorded as import references; dynamic expressions that cannot be resolved statically are reported separately.
+
+Module-to-distribution mapping uses importlib.metadata.packages_distributions when available. Python 3.9 uses a fallback based on top_level.txt and RECORD paths. Multiple distributions providing one top-level namespace are reported as ambiguous, and unmapped imports are never assigned a guessed distribution name.
+
+The sync check compares runtime-source imports with project.dependencies and development/test plus TYPE_CHECKING imports with dependency-groups.dev. A runtime declaration also satisfies development imports; build and lint dependencies that are only invoked by shell/CI are not considered stale merely because Python source does not import them. The operation is read-only and never rewrites pyproject.toml.
+
+The dependency declaration reader supports string arrays for project.dependencies and dependency-groups.dev. Unsupported group-include entries, dynamically declared runtime dependencies, or malformed arrays are reported as declaration issues. Unresolved dynamic imports, unmapped/ambiguous modules, and source scan issues make the check incomplete and cause a non-zero result rather than a false pass.

@@ -6,6 +6,8 @@ All notable changes to whypip are documented here.
 
 ### Added
 
+- AST-based import inventory with source locations, runtime/development classification and module-to-distribution mapping.
+- Python 3.9 metadata fallback, explicit unresolved dynamic-import reporting, and read-only runtime/dev dependency verification with versioned JSON schemas.
 - `whypip slim` for RECORD-based logical file-size accounting, shared-file de-duplication and conservative transitive reclaimable-footprint estimates.
 - Versioned `whypip.slim.v1` JSON output and a fail-closed decimal-MB `--max-mb` budget gate.
 - Opt-in isolated `python -I -X importtime` profiling for a selected installed distribution, with an execution warning and timeout.
