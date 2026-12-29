@@ -8,13 +8,13 @@
 
 **A zero-runtime-dependency Python dependency graph inspector and virtual-environment diagnostic CLI for Python 3.9+.**
 
-whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also provides environment diagnostics and RECORD-based disk-footprint estimates; AST-based import inventory and dependency synchronization are the next development milestone.
+whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization.
 
 > **Zero runtime dependencies are a release invariant.** The installed application uses only the Python standard library. Build, test, lint and security tools are development-only and are never declared as runtime dependencies.
 
 ## Status
 
-The current PyPI release is v0.1.0; install it with `python -m pip install whypip`. The `main` branch contains the v0.2 feature set (environment diagnostics through `whypip doctor`, PEP 440 version/specifier evaluation and conservative root-evidence assessment) and the v0.3 feature set (`whypip slim` disk-footprint analysis). Merging features into `main` does not publish a PyPI release: versioned releases are tagged and published separately after the release verification gates pass.
+whypip is installable from PyPI with `python -m pip install whypip`. The current `main` branch provides dependency-graph inspection, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, and AST-based import inventory with runtime/development dependency checks. Versioned packages are built from merged `main` commits and published only after the release verification gates pass.
 
 ## CI and release validation
 
@@ -140,7 +140,7 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v0.1.0 — dependency graph, PEP 503 names, PEP 508 markers, JSON and CLI (published on PyPI).
 - v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment (implemented on `main`).
 - v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (implemented on `main`).
-- v0.4.0 — AST import inventory and dependency synchronization (in development).
+- v0.4.0 — AST import inventory and dependency synchronization (implemented on `main`).
 - v1.0.0 — stable API, JSON schema, policy configuration and foreign-venv inspection.
 
 See the detailed roadmap, architecture and release policy in docs/.

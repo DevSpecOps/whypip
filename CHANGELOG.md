@@ -4,18 +4,14 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
-### Added
-
-- AST-based import inventory with source locations, runtime/development classification and module-to-distribution mapping.
-- Python 3.9 metadata fallback, explicit unresolved dynamic-import reporting, and read-only runtime/dev dependency verification with versioned JSON schemas.
-- `whypip slim` for RECORD-based logical file-size accounting, shared-file de-duplication and conservative transitive reclaimable-footprint estimates.
-- Versioned `whypip.slim.v1` JSON output and a fail-closed decimal-MB `--max-mb` budget gate.
-- Opt-in isolated `python -I -X importtime` profiling for a selected installed distribution, with an execution warning and timeout.
-
 ## [0.2.0] — 2026-12-29
 
 ### Added
 
+- `whypip slim` for RECORD-based logical file-size accounting, shared-file de-duplication and conservative transitive reclaimable-footprint estimates.
+- Versioned `whypip.slim.v1` JSON output, a fail-closed decimal-MB `--max-mb` budget gate, and opt-in isolated `-I -X importtime` profiling with a timeout.
+- AST-based `whypip imports` inventory with source locations, runtime/development and TYPE_CHECKING classification, literal dynamic-import resolution, and explicit unresolved dynamic-import reporting.
+- Read-only `whypip sync --check` for runtime/dev dependency verification, versioned `whypip.imports.v1` and `whypip.sync.v1` JSON, and Python 3.9 distribution-metadata fallback.
 - Standard-library PEP 440 version parsing, ordering and specifier-set evaluation with development-only differential tests against `packaging`.
 - `whypip doctor` for dependency health, duplicate metadata, METADATA/legacy PKG-INFO parsing defects and RECORD file/hash/size integrity checks.
 - Versioned `whypip.doctor.v1` JSON output, package-scoped diagnostics and a strict warning gate.
