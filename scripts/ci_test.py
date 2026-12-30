@@ -9,11 +9,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from email.message import Message
 from pathlib import Path
 from typing import Sequence
 
 from whypip import (
     Policy,
+    PolicyConfigurationError,
     __version__,
     check_policy,
     compare_venvs,
@@ -23,6 +25,17 @@ from whypip import (
     inspect_slim,
     inspect_venv,
 )
+
+
+class PolicyContractDistribution:
+    def __init__(self, name: str, requirements: Sequence[str] = ()) -> None:
+        self.metadata = Message()
+        self.metadata["Name"] = name
+        self.metadata["Version"] = "1.0"
+        for requirement in requirements:
+            self.metadata["Requires-Dist"] = requirement
+        self.version = "1.0"
+        self.requires = list(requirements)
 
 
 def run(
@@ -189,7 +202,7 @@ def main() -> int:
     if not public_graph.distributions:
         raise RuntimeError("Public inspect_graph() returned an empty environment.")
     policy_report = check_policy(
-        Policy(required_distributions=("whypip>=1.6.0,<2",)),
+        Policy(required_distributions=("whypip>=1.7.0,<2",)),
         public_graph,
     )
     if not policy_report.passed:
@@ -218,17 +231,61 @@ def main() -> int:
         for finding in partial_allowlist.findings
     ):
         raise RuntimeError("Public check_policy() did not reject unlisted installed distributions.")
+
+    structural_graph = inspect_graph(
+        [
+            PolicyContractDistribution("whypip-policy-root", ["whypip-policy-middle"]),
+            PolicyContractDistribution("whypip-policy-middle", ["whypip-policy-leaf"]),
+            PolicyContractDistribution("whypip-policy-leaf"),
+            PolicyContractDistribution("whypip-policy-cycle-a", ["whypip-policy-cycle-b"]),
+            PolicyContractDistribution("whypip-policy-cycle-b", ["whypip-policy-cycle-a"]),
+        ]
+    )
+    structural_pass = check_policy(
+        Policy(max_dependency_depth=2),
+        structural_graph,
+    )
+    if not structural_pass.passed or structural_pass.maximum_dependency_depth != 2:
+        raise RuntimeError("Public check_policy() did not enforce SCC-condensed maximum depth.")
+    structural_depth_failure = check_policy(
+        Policy(max_dependency_depth=1),
+        structural_graph,
+    )
+    if not any(
+        finding.code == "maximum-depth-exceeded"
+        for finding in structural_depth_failure.findings
+    ):
+        raise RuntimeError("Public check_policy() did not reject excessive dependency depth.")
+    structural_cycle_failure = check_policy(
+        Policy(forbid_dependency_cycles=True),
+        structural_graph,
+    )
+    if structural_cycle_failure.graph_cycle_count != 1 or not any(
+        finding.code == "dependency-cycle"
+        for finding in structural_cycle_failure.findings
+    ):
+        raise RuntimeError("Public check_policy() did not reject an active dependency cycle.")
+    for invalid_policy in (
+        Policy(max_dependency_depth=0),
+        Policy(forbid_dependency_cycles=1),
+    ):
+        try:
+            check_policy(invalid_policy, structural_graph)
+        except PolicyConfigurationError:
+            pass
+        else:
+            raise RuntimeError("Public check_policy() accepted invalid graph-policy configuration.")
     if inspect_doctor().distribution_count < 1:
         raise RuntimeError("Public inspect_doctor() did not inspect the active environment.")
     if inspect_slim().distribution_count < 1:
         raise RuntimeError("Public inspect_slim() did not inspect the active environment.")
-    print("PASS: stable public Python API, including dependency policy enforcement")
+    print("PASS: stable public Python API, dependency allowlists and graph-structure policies")
 
     with tempfile.TemporaryDirectory(prefix="whypip-policy-contract-") as temporary:
         policy_config = Path(temporary) / "policy.toml"
         policy_config.write_text(
             "[tool.whypip]" + chr(10)
-            + "required_distributions = [\"whypip>=1.6.0,<2\"]" + chr(10)
+            + "required_distributions = [\"whypip>=1.7.0,<2\"]" + chr(10)
             + "forbidden_distributions = [\"whypip-ci-never-installed\"]" + chr(10),
             encoding="utf-8",
         )

@@ -66,7 +66,7 @@
 - Add --include-optional to expand all conditional installed/missing requirements.
 - Separate missing required and missing optional counts in terminal graph statistics.
 
-## v1.5.0 — Dependency policy enforcement (in development)
+## v1.5.0 — Dependency policy enforcement (released)
 
 - Configure required and forbidden distributions in `[tool.whypip]` using PEP 508 requirement strings.
 - Evaluate PEP 440 version constraints and environment markers against current or metadata-only foreign environments.
@@ -74,10 +74,18 @@
 - Fail closed on absent rules, unavailable marker context and non-PEP 440 versions when a constrained rule requires comparison.
 - Keep the runtime dependency set empty and expose the read-only evaluator through the public Python API.
 
-## v1.6.0 — Installed-distribution allowlists (in development)
+## v1.6.0 — Installed-distribution allowlists (released)
 
 - Add `allowed_distributions` PEP 508 requirement arrays to `[tool.whypip]`.
 - Require every installed distribution to match at least one active allowlist rule when an allowlist is configured.
 - Combine multiple rules for the same package as alternatives and evaluate PEP 440 versions plus PEP 508 markers against the target environment.
 - Report unlisted distributions, version mismatches and indeterminate version metadata without false PASS results.
 - Add an additive `allowed_rule_count` to `whypip.policy.v1`, keeping `PolicyReport` constructor compatibility.
+
+## v1.7.0 — Dependency graph structural policies (in development)
+
+- Configure max_dependency_depth as a positive maximum number of dependency hops.
+- Configure forbid_dependency_cycles to reject multi-node cycles and self-loops.
+- Measure depth on the DAG produced by collapsing SCCs; report cycle count independently.
+- Keep SCC and topological analysis iterative, deterministic and standard-library-only.
+- Extend whypip.policy.v1 with graph metrics and exercise the rules through API, CLI, CI and clean-wheel validation.

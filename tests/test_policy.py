@@ -37,6 +37,20 @@ def test_policy_loads_supported_values_and_ignores_other_tables(tmp_path):
     assert policy == Policy(max_paths=48, doctor_strict=True, slim_max_mb=12.5)
 
 
+def test_policy_parses_graph_structure_constraints(tmp_path):
+    _write_config(
+        tmp_path / "pyproject.toml",
+        "[tool.whypip]\n"
+        "max_dependency_depth = 3\n"
+        "forbid_dependency_cycles = true\n",
+    )
+
+    assert load_policy(tmp_path) == Policy(
+        max_dependency_depth=3,
+        forbid_dependency_cycles=True,
+    )
+
+
 def test_policy_parses_underscored_integers_and_whole_number_budget(tmp_path):
     _write_config(
         tmp_path / "pyproject.toml",
@@ -59,6 +73,10 @@ def test_policy_parses_underscored_integers_and_whole_number_budget(tmp_path):
         "[tool.whypip]\nslim_max_mb = \"unbounded\"\n",
         "[tool.whypip]\nmax_paths = 01\n",
         "[tool.whypip]\nslim_max_mb = .5\n",
+        "[tool.whypip]\nmax_dependency_depth = 0\n",
+        "[tool.whypip]\nmax_dependency_depth = true\n",
+        "[tool.whypip]\nmax_dependency_depth = 1.5\n",
+        "[tool.whypip]\nforbid_dependency_cycles = 1\n",
         "[tool.whypip]\nmax_paths = 12\n[tool.whypip]\ndoctor_strict = true\n",
     ],
 )

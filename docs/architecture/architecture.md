@@ -90,6 +90,12 @@ When an allowlist is configured, every installed distribution must match at leas
 
 The policy reader supports scalar values and one-dimensional string arrays using the standard library, preserving Python 3.9 compatibility without a TOML runtime dependency. Its supported TOML subset is deliberately explicit; unknown keys and unsupported values fail rather than being ignored.
 
+## Dependency graph policy constraints
+
+The policy engine can enforce max_dependency_depth and forbid_dependency_cycles against active unconditional dependency edges. Maximum depth is the number of edges in the DAG after every strongly connected component (SCC) is collapsed to a single vertex. This keeps the depth metric finite and deterministic even when the original graph contains cycles. A chain application → framework → runtime therefore has depth 2. The cycle count is reported independently whether or not cycles are forbidden; when forbid_dependency_cycles=true, every multi-node cyclic SCC and every singleton self-loop produces a finding.
+
+The SCC algorithm and topological-depth pass are iterative and deterministic; they do not recurse or import a third-party graph library. Graph findings share the existing whypip.policy.v1 contract and fail the policy with exit status 1. The additive summary fields are graph_cycle_count, maximum_dependency_depth, maximum_dependency_depth_limit, and forbid_dependency_cycles.
+
 ## Foreign virtual-environment boundary
 
 Foreign venv discovery reads `pyvenv.cfg` and distribution metadata from venv-local site-packages directories. It never activates or executes the target interpreter and never imports target packages. It reads path-only `.pth` entries only when they resolve inside the selected venv. Executable `.pth` lines and external paths are excluded and surfaced as warnings.

@@ -225,6 +225,138 @@ def test_allowed_policy_accepts_arbitrary_equality_for_non_pep440_versions():
     assert report.passed is True
 
 
+def test_max_dependency_depth_uses_the_longest_branch_from_any_root():
+    graph = _graph(
+        FakeDistribution("root-a", requires=("shared",)),
+        FakeDistribution("root-b", requires=("leaf-b",)),
+        FakeDistribution("shared", requires=("leaf-a",)),
+        FakeDistribution("leaf-a"),
+        FakeDistribution("leaf-b"),
+    )
+
+    report = check_policy(Policy(max_dependency_depth=1), graph)
+
+    assert report.maximum_dependency_depth == 2
+    assert report.findings[0].code == "maximum-depth-exceeded"
+    assert report.passed is False
+
+
+@pytest.mark.parametrize("value", [0, -1, True, 1.5, "2"])
+def test_public_policy_api_rejects_invalid_max_dependency_depth(value):
+    graph = _graph(FakeDistribution("application"))
+
+    with pytest.raises(PolicyConfigurationError, match="max_dependency_depth"):
+        check_policy(Policy(max_dependency_depth=value), graph)
+
+
+@pytest.mark.parametrize("value", [0, 1, "true", None])
+def test_public_policy_api_rejects_non_boolean_cycle_policy(value):
+    graph = _graph(FakeDistribution("application"))
+
+    with pytest.raises(PolicyConfigurationError, match="forbid_dependency_cycles"):
+        check_policy(Policy(forbid_dependency_cycles=value), graph)
+
+
+def test_max_dependency_depth_counts_condensed_dependency_hops():
+    graph = _graph(
+        FakeDistribution("application", requires=("framework",)),
+        FakeDistribution("framework", requires=("runtime",)),
+        FakeDistribution("runtime"),
+    )
+
+    passing = check_policy(Policy(max_dependency_depth=2), graph)
+    failing = check_policy(Policy(max_dependency_depth=1), graph)
+
+    assert passing.maximum_dependency_depth == 2
+    assert passing.maximum_dependency_depth_limit == 2
+    assert passing.graph_cycle_count == 0
+    assert passing.findings == ()
+    assert passing.passed is True
+
+    assert failing.maximum_dependency_depth == 2
+    assert failing.maximum_dependency_depth_limit == 1
+    assert len(failing.findings) == 1
+    assert failing.findings[0].code == "maximum-depth-exceeded"
+    assert failing.findings[0].rule_type == "graph"
+    assert failing.passed is False
+
+
+def test_dependency_depth_analysis_handles_long_chains_without_recursion():
+    count = 1200
+    distributions = [
+        FakeDistribution(
+            "policy-chain-{0:04d}".format(index),
+            requires=(
+                ("policy-chain-{0:04d}".format(index + 1),)
+                if index + 1 < count
+                else ()
+            ),
+        )
+        for index in range(count)
+    ]
+    graph = _graph(*distributions)
+
+    report = check_policy(Policy(max_dependency_depth=count - 1), graph)
+
+    assert report.maximum_dependency_depth == count - 1
+    assert report.graph_cycle_count == 0
+    assert report.findings == ()
+    assert report.passed is True
+
+
+def test_dependency_cycle_policy_detects_multi_node_cycles():
+    graph = _graph(
+        FakeDistribution("alpha", requires=("beta",)),
+        FakeDistribution("beta", requires=("alpha",)),
+    )
+
+    report = check_policy(Policy(forbid_dependency_cycles=True), graph)
+
+    assert report.graph_cycle_count == 1
+    assert report.maximum_dependency_depth == 0
+    assert len(report.findings) == 1
+    assert report.findings[0].code == "dependency-cycle"
+    assert report.findings[0].canonical_name == "alpha"
+    assert "alpha, beta" in report.findings[0].message
+    assert report.passed is False
+
+
+def test_dependency_cycle_policy_detects_self_loops():
+    graph = _graph(FakeDistribution("self-referential", requires=("self-referential",)))
+
+    report = check_policy(Policy(forbid_dependency_cycles=True), graph)
+
+    assert report.graph_cycle_count == 1
+    assert report.findings[0].code == "dependency-cycle"
+    assert report.findings[0].canonical_name == "self-referential"
+    assert report.passed is False
+
+
+def test_dependency_cycles_are_collapsed_for_depth_when_not_forbidden():
+    graph = _graph(
+        FakeDistribution("alpha", requires=("beta",)),
+        FakeDistribution("beta", requires=("alpha",)),
+        FakeDistribution("application", requires=("alpha",)),
+    )
+
+    report = check_policy(Policy(max_dependency_depth=1), graph)
+
+    assert report.graph_cycle_count == 1
+    assert report.maximum_dependency_depth == 1
+    assert report.findings == ()
+    assert report.passed is True
+
+
+def test_graph_only_policy_is_configured_and_does_not_fail_as_empty():
+    graph = _graph(FakeDistribution("application"), FakeDistribution("library"))
+
+    report = check_policy(Policy(max_dependency_depth=2), graph)
+
+    assert report.passed is True
+    assert report.complete is True
+    assert report.warnings == ()
+
+
 def test_required_policy_rules_check_presence_and_pep440_versions():
     graph = _graph(
         FakeDistribution("requests", "2.31.0"),
@@ -358,7 +490,7 @@ def test_empty_policy_fails_closed_instead_of_reporting_a_vacuous_pass():
     assert report.complete is False
     assert report.findings == ()
     assert report.warnings == (
-        "No required_distributions, forbidden_distributions or allowed_distributions rules are configured.",
+        "No package or graph-structure policy rules are configured.",
     )
 
 
@@ -436,8 +568,50 @@ def test_policy_report_keeps_v15_positional_constructor_compatibility():
     report = PolicyReport(1, 0, 0, 0, (), (), (), None)
 
     assert report.allowed_rule_count == 0
+    assert report.graph_cycle_count == 0
+    assert report.maximum_dependency_depth == 0
+    assert report.forbid_dependency_cycles is False
     assert report.complete is True
     assert report.passed is True
+
+
+def test_graph_metrics_are_reported_even_when_cycle_policy_is_not_enabled():
+    graph = _graph(
+        FakeDistribution("alpha", requires=("beta",)),
+        FakeDistribution("beta", requires=("alpha",)),
+    )
+
+    report = check_policy(Policy(max_dependency_depth=1), graph)
+    payload = policy_report_data(report)
+
+    assert report.graph_cycle_count == 1
+    assert report.forbid_dependency_cycles is False
+    assert report.maximum_dependency_depth == 0
+    assert report.passed is True
+    assert payload["summary"]["graph_cycle_count"] == 1
+    assert payload["summary"]["forbid_dependency_cycles"] is False
+
+
+def test_policy_json_exposes_graph_metrics_and_configured_graph_rules():
+    graph = _graph(
+        FakeDistribution("alpha", requires=("beta",)),
+        FakeDistribution("beta", requires=("alpha",)),
+        FakeDistribution("application", requires=("alpha",)),
+    )
+
+    report = policy_report_data(
+        check_policy(
+            Policy(max_dependency_depth=1, forbid_dependency_cycles=True),
+            graph,
+        )
+    )
+
+    assert report["schema_version"] == "whypip.policy.v1"
+    assert report["summary"]["graph_cycle_count"] == 1
+    assert report["summary"]["maximum_dependency_depth"] == 1
+    assert report["summary"]["maximum_dependency_depth_limit"] == 1
+    assert report["summary"]["forbid_dependency_cycles"] is True
+    assert [item["code"] for item in report["findings"]] == ["dependency-cycle"]
 
 
 def test_policy_report_json_is_deterministic_and_versioned():
@@ -498,7 +672,28 @@ def test_policy_cli_empty_config_fails_closed(tmp_path, monkeypatch, capsys):
     assert payload["summary"]["passed"] is False
     assert payload["summary"]["complete"] is False
     assert payload["summary"]["finding_count"] == 0
-    assert "No required_distributions, forbidden_distributions or allowed_distributions rules are configured." in payload["warnings"]
+    assert "No package or graph-structure policy rules are configured." in payload["warnings"]
+
+
+def test_policy_cli_enforces_graph_depth_and_reports_graph_metrics(tmp_path, monkeypatch, capsys):
+    graph = _graph(
+        FakeDistribution("application", requires=("framework",)),
+        FakeDistribution("framework", requires=("runtime",)),
+        FakeDistribution("runtime"),
+    )
+    monkeypatch.setattr("whypip.cli.build_graph", lambda: graph)
+    config = _write_policy(
+        tmp_path / "graph-policy.toml",
+        "max_dependency_depth = 1\nforbid_dependency_cycles = true\n",
+    )
+
+    assert main(["policy", "check", "--config", str(config), "--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schema_version"] == "whypip.policy.v1"
+    assert payload["summary"]["maximum_dependency_depth"] == 2
+    assert payload["summary"]["maximum_dependency_depth_limit"] == 1
+    assert payload["summary"]["graph_cycle_count"] == 0
+    assert any(item["code"] == "maximum-depth-exceeded" for item in payload["findings"])
 
 
 def test_policy_cli_reports_missing_config_as_inspection_error(tmp_path, capsys):
