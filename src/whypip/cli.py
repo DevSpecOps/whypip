@@ -21,6 +21,11 @@ from whypip.environment import (
     resolve_venv,
 )
 from whypip.graph import build_graph, canonicalize_name
+from whypip.graph_diff import (
+    diff_venv_graphs,
+    graph_diff_data,
+    render_graph_diff,
+)
 from whypip.policy import Policy, load_policy
 from whypip.render import (
     dependency_graph_data,
@@ -56,7 +61,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="whypip",
         description="Inspect Python distributions and explain dependency relationships.",
-        epilog="Use graph, doctor, slim, imports or sync --check for project diagnostics.",
+        epilog="Use graph, graph-diff, doctor, slim, imports or sync --check for project diagnostics.",
     )
     parser.add_argument(
         "package",
@@ -300,6 +305,53 @@ def create_compare_parser() -> argparse.ArgumentParser:
         help="return 1 when metadata or marker warnings are present",
     )
     return parser
+
+
+
+def create_graph_diff_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whypip graph-diff",
+        description="Compare dependency graph structure across two foreign virtual environments.",
+    )
+    parser.add_argument("left", type=Path, help="left/baseline virtual environment")
+    parser.add_argument("right", type=Path, help="right/target virtual environment")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="emit deterministic whypip.graph-diff.v1 JSON",
+    )
+    parser.add_argument(
+        "--fail-on-diff",
+        action="store_true",
+        help="return 1 when graph structure differs or metadata coverage is incomplete",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="return 1 when metadata or marker warnings are present",
+    )
+    return parser
+
+
+def _graph_diff_main(argv: Sequence[str]) -> int:
+    parser = create_graph_diff_parser()
+    arguments = parser.parse_args(argv)
+    try:
+        report = diff_venv_graphs(arguments.left, arguments.right)
+    except Exception as error:
+        print("whypip: dependency graph comparison failed: {0}".format(error), file=sys.stderr)
+        return 2
+
+    if arguments.json:
+        sys.stdout.write(render_json(graph_diff_data(report)))
+    else:
+        print(render_graph_diff(report))
+
+    if arguments.fail_on_diff and (report.has_differences or not report.complete):
+        return 1
+    if arguments.strict and (report.warnings or report.marker_warnings):
+        return 1
+    return 0
 
 
 def _compare_main(argv: Sequence[str]) -> int:
@@ -562,6 +614,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     values = list(sys.argv[1:] if argv is None else argv)
     if values and values[0] == "graph":
         return _graph_main(values[1:])
+    if values and values[0] == "graph-diff":
+        return _graph_diff_main(values[1:])
     if values and values[0] == "compare":
         return _compare_main(values[1:])
     if values and values[0] == "doctor":

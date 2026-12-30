@@ -57,11 +57,11 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "1.2.0"
+    assert metadata.get("Version") == "1.3.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
-    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py"):
+    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py", "whypip/graph_diff.py"):
         assert expected in names, expected
     print("Wheel contains doctor, versions, slim, ast_sync, environment, policy, API and comparison modules; runtime dependencies: []")
 PY
@@ -112,6 +112,34 @@ PY
   set -e
   test "$COMPARE_STATUS" -eq 1
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["summary"]["added_count"] == 1; assert d["added"][0]["canonical_name"] == "whypip-wheel-smoke"; print("Clean-wheel comparison diff and exit-code smoke checks passed")' "$TMP_ROOT/compare-diff.json"
+  "$TMP_ROOT/wheel-venv/bin/python" - "$COMPARE_RIGHT" <<'PY'
+from pathlib import Path
+from whypip import inspect_venv
+import sys
+site_packages = inspect_venv(sys.argv[1]).target.site_packages[0]
+metadata = site_packages / "whypip-wheel-smoke-1.0.dist-info" / "METADATA"
+metadata.write_text(
+    "Metadata-Version: 2.1" + chr(10)
+    + "Name: whypip-wheel-smoke" + chr(10)
+    + "Version: 1.0" + chr(10)
+    + "Requires-Dist: whypip-wheel-dependency" + chr(10),
+    encoding="utf-8",
+)
+dependency = site_packages / "whypip-wheel-dependency-1.0.dist-info"
+dependency.mkdir()
+(dependency / "METADATA").write_text(
+    "Metadata-Version: 2.1" + chr(10)
+    + "Name: whypip-wheel-dependency" + chr(10)
+    + "Version: 1.0" + chr(10),
+    encoding="utf-8",
+)
+PY
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" graph-diff "$COMPARE_LEFT" "$COMPARE_RIGHT" --json --fail-on-diff > "$TMP_ROOT/graph-diff.json"
+  GRAPH_DIFF_STATUS=$?
+  set -e
+  test "$GRAPH_DIFF_STATUS" -eq 1
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.graph-diff.v1"; assert d["summary"]["added_node_count"] == 2; assert d["summary"]["added_active_edge_count"] == 1; assert d["added_active_edges"][0]["source"] == "whypip-wheel-smoke" and d["added_active_edges"][0]["target"] == "whypip-wheel-dependency"; print("Clean-wheel graph diff JSON and edge smoke check passed")' "$TMP_ROOT/graph-diff.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format json > "$TMP_ROOT/graph.json"
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.graph.v1" and d["found"] and any(n["canonical_name"] == "whypip" for n in d["nodes"]); print("Clean-wheel graph JSON smoke check passed")' "$TMP_ROOT/graph.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --no-color > "$TMP_ROOT/graph-tree.txt"

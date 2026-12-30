@@ -80,6 +80,11 @@ The development sync command creates .venv when absent, installs whypip as an ed
     whypip graph --format json
     whypip graph --venv /path/to/.venv --root fastapi
 
+    # Compare dependency graph structure in two environments
+    whypip graph-diff /path/to/.venv-dev /path/to/.venv-prod
+    whypip graph-diff /path/to/.venv-dev /path/to/.venv-prod --json
+    whypip graph-diff /path/to/.venv-dev /path/to/.venv-prod --fail-on-diff
+
     # Compare two virtual environments using metadata only
     whypip compare /path/to/.venv-dev /path/to/.venv-prod
     whypip compare /path/to/.venv-dev /path/to/.venv-prod --json
@@ -119,6 +124,14 @@ Optional extra-conditioned requirements are shown as conditional references, not
 
 Use `--format json` for the versioned `whypip.graph.v1` interchange schema or `--format dot` to export Graphviz DOT. Both formats are generated from the same graph model; Graphviz is not a runtime dependency.
 
+## Dependency graph diff
+
+`whypip graph-diff LEFT RIGHT` compares two foreign virtual environments by building a metadata-only graph for each side. It reports added, removed and changed package nodes; added and removed active edges; conditional extra edges; and added or resolved missing requirements. Node versions use PEP 440 equality, package names use canonical distribution names, and non-PEP 440 versions are compared as exact text with an explicit completeness warning.
+
+The report also compares source strongly-connected components and incoming parent sets for shared dependencies. A change from two requiring packages to one is therefore visible as a shared-relationship change as well as an edge removal. Platform and Python marker evaluation is performed independently using each target environment's recorded marker context; marker warnings are retained in the report.
+
+`--format` is intentionally unnecessary: use `--json` for the deterministic `whypip.graph-diff.v1` schema. `--fail-on-diff` returns 1 for structural changes or incomplete metadata coverage; `--strict` additionally treats marker warnings as failures. The command inspects foreign environments without activation or target-interpreter execution.
+
 ## Dependency and extras semantics
 
 A root is a source strongly connected component in the condensed dependency graph. This also handles dependency cycles. whypip reports simple root-to-target paths and makes path truncation explicit.
@@ -134,6 +147,8 @@ The stable programmatic entry points are exported from the top-level `whypip` pa
 ```python
 from whypip import (
     compare_venvs,
+    diff_dependency_graphs,
+    diff_venv_graphs,
     inspect_doctor,
     inspect_graph,
     inspect_slim,
@@ -148,13 +163,15 @@ slim = inspect_slim()
 # Inspect another venv without activation or target-package imports
 snapshot = inspect_venv("/path/to/.venv")
 comparison = compare_venvs("/path/to/.venv-dev", "/path/to/.venv-prod")
+graph_diff = diff_venv_graphs("/path/to/.venv-dev", "/path/to/.venv-prod")
 foreign_graph = inspect_graph(
     distributions=snapshot.distributions,
     environment=snapshot.target.marker_environment,
 )
+in_memory_diff = diff_dependency_graphs(graph, foreign_graph)
 ```
 
-The inspection functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` objects; `compare_venvs` returns `VenvComparison`. Expected exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, and `EnvironmentComparisonError`. The API is read-only: it never installs, removes, or modifies distributions. JSON schemas remain the CLI interchange contract.
+The inspection functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` objects; `compare_venvs` returns `VenvComparison`; and `diff_dependency_graphs` / `diff_venv_graphs` return `DependencyGraphDiff`. Expected exceptions include `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, `EnvironmentComparisonError`, and `DependencyGraphDiffError`. The API is read-only: it never installs, removes, or modifies distributions. JSON schemas remain the CLI interchange contract.
 
 ## Policy configuration
 
@@ -208,7 +225,7 @@ The transitive reclaimable estimate is deliberately conservative. A package must
 ## Exit codes
 
 - `0`: the requested graph query or environment summary succeeded; `doctor` found no errors (warnings are non-fatal by default).
-- `1`: a requested distribution is not installed, doctor reports errors, strict doctor finds warnings, slim exceeds or cannot complete its budget gate, imports finds source-scan issues, sync --check finds a mismatch/incomplete analysis, or `compare --fail-on-diff` detects differences/incomplete metadata (`compare --strict` also fails on warnings).
+- `1`: a requested distribution is not installed, doctor reports errors, strict doctor finds warnings, slim exceeds or cannot complete its budget gate, imports finds source-scan issues, sync --check finds a mismatch/incomplete analysis, or `compare --fail-on-diff` detects differences/incomplete metadata (`compare --strict` also fails on warnings); `graph-diff --fail-on-diff` detects structural changes/incomplete metadata and `graph-diff --strict` also fails on marker warnings.
 - `2`: invalid CLI input or an environment inspection failure.
 
 ## Runtime contract
@@ -223,8 +240,8 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v0.4.0 — AST import inventory and dependency synchronization (implemented on `main`).
 - v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (published on PyPI).
 - v1.1.0 — metadata-only virtual-environment comparison, PEP 440-aware version matching and `whypip.compare.v1` JSON output (published on PyPI).
-- v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (in development).
-- v1.3.0 — structural dependency-graph comparison and graph-diff reporting (planned).
+- v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (published on PyPI).
+- v1.3.0 — structural dependency-graph comparison, shared-relationship reporting and `whypip.graph-diff.v1` output (in development).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 

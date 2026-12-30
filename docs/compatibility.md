@@ -10,19 +10,27 @@ The v1.0.0 release establishes the compatibility baseline for these top-level fu
 
 The v1.0.0 compatibility baseline remains the set below. v1.1.0 adds `compare_venvs(left, right)`, which returns `VenvComparison` and raises `EnvironmentComparisonError` when a safe comparison cannot be completed. This additive API and its result contract become part of the compatibility baseline with the v1.1.0 release; they do not alter the v1.0.0 entry points.
 
+The compatibility baseline has grown additively since v1.0. `diff_dependency_graphs(left, right)` compares in-memory `DependencyGraph` snapshots; `diff_venv_graphs(left, right)` builds those snapshots from two foreign virtual environments and returns `DependencyGraphDiff`. Both APIs and `DependencyGraphDiffError` are introduced in v1.3.0.
+
 The programmatic API exported from `whypip` is:
 
 - `inspect_graph(distributions=None, environment=None)`
 - `inspect_doctor(distributions=None, environment=None)`
 - `inspect_slim(distributions=None, environment=None)`
 - `inspect_venv(path)`
-- `compare_venvs(left, right)` (introduced in v1.1.0; additive to the v1.0.0 baseline)
+- `compare_venvs(left, right)` (introduced in v1.1.0)
+- `diff_dependency_graphs(left, right)` (introduced in v1.3.0)
+- `diff_venv_graphs(left, right)` (introduced in v1.3.0)
 
-The v1.0.0 functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` data objects; `compare_venvs` returns `VenvComparison`. Expected exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, and `EnvironmentComparisonError`. The CLI and API share the same metadata and marker-evaluation implementations. The API never installs, removes, or modifies distributions. Public JSON output includes an explicit schema version and is the supported machine-readable interchange contract. Within a major release, existing schema fields retain their meaning; additive optional metadata may be introduced, but existing fields are not renamed or repurposed.
+The v1.0.0 functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` data objects; `compare_venvs` returns `VenvComparison`; graph-diff APIs return `DependencyGraphDiff`. Expected exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, `EnvironmentComparisonError`, and `DependencyGraphDiffError`. The CLI and API share the same metadata and marker-evaluation implementations. The API never installs, removes, or modifies distributions. Public JSON output includes an explicit schema version and is the supported machine-readable interchange contract. Within a major release, existing schema fields retain their meaning; additive optional metadata may be introduced, but existing fields are not renamed or repurposed.
 
 ## Versioned CLI output
 
 The `whypip.graph.v1` schema is introduced in v1.2.0 for `whypip graph --format json`. It represents installed nodes, unconditional active edges, optional extra-conditioned references, missing references, and source strongly-connected root components as separate fields. Ordering is deterministic. The existing `whypip.summary.v1` environment summary is unchanged.
+
+## Graph-diff output
+
+The `whypip.graph-diff.v1` schema is introduced in v1.3.0 by `whypip graph-diff LEFT RIGHT --json`. It separates node additions, removals and metadata changes from active-edge, optional-edge and missing-requirement changes. Source SCC changes and shared-dependency parent-set changes are derived from the same two graph snapshots. All lists are deterministically ordered. The `diff_dependency_graphs` API compares in-memory `DependencyGraph` values; `diff_venv_graphs` builds those graphs from metadata-only foreign-venv inspections.
 
 ## Foreign virtual environments
 

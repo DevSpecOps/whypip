@@ -30,6 +30,10 @@ The `graph` command consumes the existing `DependencyGraph` snapshot. Edges rema
 
 Automatic ANSI color is restricted to TTY output and is disabled by `NO_COLOR`; callers can force or disable color. Unicode connectors are used only when `sys.stdout.encoding` can encode them; legacy console encodings fall back to ASCII automatically, and callers can also force ASCII. JSON output uses the deterministic `whypip.graph.v1` schema. Graphviz DOT is emitted directly from that same graph data and has no Graphviz runtime dependency.
 
+## Dependency graph diff contract
+
+Graph diff operates on two immutable `DependencyGraph` snapshots. It compares canonical package nodes, PEP 440-normalized versions, declared extras, active edges, conditional extra edges, missing requirement records and source SCC roots independently. Added/removed active edges are kept separate from optional and unresolved references. Shared dependency relationships are computed from each graph's incoming active-parent sets and report parent additions/removals plus whether the node is shared on either side. The `diff_venv_graphs` entry point resolves both foreign environments and builds each graph with its own marker environment; it never activates or executes either target interpreter. The `whypip.graph-diff.v1` output is deterministic and preserves side-specific environment and marker warnings.
+
 ## Doctor and root-evidence contract
 
 `doctor` reads installed distribution metadata and RECORD entries without importing third-party packages or modifying the environment. It checks active `Requires-Dist` entries against installed names and PEP 440 versions, reports duplicate metadata, and validates recorded file existence, size and hashes. Diagnostic results use the independent `whypip.doctor.v1` JSON schema.
