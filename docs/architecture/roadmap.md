@@ -45,7 +45,7 @@
 - Expose compare_venvs and the versioned whypip.compare.v1 JSON schema.
 - Provide --fail-on-diff and --strict for automation.
 
-## v1.2.0 — Dependency graph rendering (in development)
+## v1.2.0 — Dependency graph rendering (released)
 
 - Build on the existing dependency graph model rather than a tree-only representation.
 - Render readable Unicode trees with optional ANSI color, with plain-text output for logs and NO_COLOR environments.
@@ -53,7 +53,7 @@
 - Expose deterministic JSON and Graphviz/DOT renderers from the same graph model.
 - Report conditional/extras edges with their evaluation status instead of presenting uncertain dependencies as definite.
 
-## v1.3.0 — Dependency graph diff (planned)
+## v1.3.0 — Dependency graph diff (in development)
 
 - Compare graph structure across environments or snapshots.
 - Identify added, removed and rewired dependency edges and changed shared-dependency relationships.

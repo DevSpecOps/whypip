@@ -4,6 +4,15 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-30
+
+### Added
+
+- `whypip graph-diff LEFT RIGHT` and public `diff_venv_graphs` / `diff_dependency_graphs` APIs for metadata-only environment and in-memory graph comparison.
+- `whypip.graph-diff.v1` JSON with node, active-edge, optional-edge, missing-requirement, source-SCC and shared-dependency relationship differences.
+- PEP 440-aware node version comparison, explicit non-PEP 440 completeness warnings, marker-context warnings, and `--fail-on-diff` / `--strict` automation controls.
+- Cross-platform shared CI and clean-wheel smoke tests for newly added graph nodes and dependency edges.
+
 ## [1.2.0] — 2026-12-30
 
 ### Added

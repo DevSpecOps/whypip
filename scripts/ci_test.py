@@ -15,6 +15,7 @@ from typing import Sequence
 from whypip import (
     __version__,
     compare_venvs,
+    diff_venv_graphs,
     inspect_doctor,
     inspect_graph,
     inspect_slim,
@@ -253,7 +254,57 @@ def main() -> int:
         api_comparison = compare_venvs(left_venv, right_venv)
         if not api_comparison.has_differences or not api_comparison.complete:
             raise RuntimeError("Public compare_venvs() returned an unexpected result.")
+
+        added_metadata_file = added_metadata / "METADATA"
+        added_metadata_file.write_text(
+            "Metadata-Version: 2.1" + chr(10)
+            + "Name: whypip-ci-added" + chr(10)
+            + "Version: 1.0" + chr(10)
+            + "Requires-Dist: whypip-ci-dependency" + chr(10),
+            encoding="utf-8",
+        )
+        dependency_metadata = (
+            right_snapshot.target.site_packages[0]
+            / "whypip-ci-dependency-1.0.dist-info"
+        )
+        dependency_metadata.mkdir()
+        (dependency_metadata / "METADATA").write_text(
+            "Metadata-Version: 2.1" + chr(10)
+            + "Name: whypip-ci-dependency" + chr(10)
+            + "Version: 1.0" + chr(10),
+            encoding="utf-8",
+        )
+
+        graph_difference = json_command(
+            module_cli,
+            [
+                "graph-diff",
+                str(left_venv),
+                str(right_venv),
+                "--json",
+                "--fail-on-diff",
+            ],
+            "whypip.graph-diff.v1",
+            allowed_codes=(1,),
+        )
+        if graph_difference["summary"]["added_node_count"] != 2:
+            raise RuntimeError("Graph diff did not report the added nodes.")
+        if graph_difference["summary"]["added_active_edge_count"] != 1:
+            raise RuntimeError("Graph diff did not report the added dependency edge.")
+        if graph_difference["added_active_edges"][0] != {
+            "source": "whypip-ci-added",
+            "target": "whypip-ci-dependency",
+            "extra": None,
+        }:
+            raise RuntimeError("Graph diff returned an unexpected added edge.")
+
+        api_graph_difference = diff_venv_graphs(left_venv, right_venv)
+        if not api_graph_difference.has_differences or not api_graph_difference.complete:
+            raise RuntimeError("Public diff_venv_graphs() returned an unexpected result.")
+        if len(api_graph_difference.added_active_edges) != 1:
+            raise RuntimeError("Public diff_venv_graphs() lost an active edge change.")
         print("PASS: metadata-only foreign-venv inspection and comparison CLI/API")
+        print("PASS: dependency graph diff CLI/API and shared-edge reporting")
 
     print("PASS: shared GitHub CI test contract")
     return 0

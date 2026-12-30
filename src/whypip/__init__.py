@@ -1,6 +1,6 @@
 """Zero-runtime-dependency Python dependency and environment inspection."""
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 from whypip.api import (
     VenvInspection,
@@ -24,12 +24,26 @@ from whypip.graph import (
     build_graph,
     canonicalize_name,
 )
+from whypip.graph_diff import (
+    DependencyGraphDiff,
+    DependencyGraphDiffError,
+    PackageNodeChange,
+    SharedDependencyChange,
+    diff_dependency_graphs,
+    diff_venv_graphs,
+)
 from whypip.markers import MarkerSyntaxError, evaluate_marker, parse_marker
 from whypip.slim import SlimInspectionError, SlimReport
 
 __all__ = [
     "__version__",
     "DependencyGraph",
+    "DependencyGraphDiff",
+    "DependencyGraphDiffError",
+    "PackageNodeChange",
+    "SharedDependencyChange",
+    "diff_dependency_graphs",
+    "diff_venv_graphs",
     "ExplanationPath",
     "GraphBuildError",
     "MarkerSyntaxError",
