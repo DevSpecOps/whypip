@@ -9,7 +9,7 @@ whypip is an offline-first CLI for inspecting Python distribution metadata and s
 - `cli`: argument parsing, command routing, stable exit codes and process boundary.
 - `graph`: installed distribution snapshot, PEP 503 name canonicalization, dependency edge extraction and root-to-target path discovery.
 - `markers`: parser/evaluator for the PEP 508 environment-marker grammar. Environment-specific branches are evaluated against the active interpreter; `extra`-conditioned edges remain distinguishable from unconditional active edges.
-- `render`: deterministic JSON and human-readable output; rendering does not mutate the graph.
+- `render`: deterministic JSON, terminal trees with ANSI/Unicode/ASCII output, Graphviz DOT and existing human-readable reports; rendering does not mutate the graph.
 - `versions`: standard-library PEP 440 version parsing, ordering and specifier matching.
 - `doctor`: METADATA/RECORD validation, dependency health checks, and conservative root-evidence assessment.
 - `slim`: RECORD-based logical file accounting, shared-file de-duplication, dependency-closure reclaimable estimates, optional isolated import-time profiling and a fail-closed footprint budget gate.
@@ -23,6 +23,12 @@ whypip is an offline-first CLI for inspecting Python distribution metadata and s
 Edges point from a requiring distribution to its dependency. A root is a source strongly-connected component in the condensed graph (not merely a node with zero in-degree); this permits environments containing dependency cycles. A reported explanation is a simple path from a source component to the requested distribution. Paths are deterministic and bounded to protect users from combinatorial output; truncation is reported explicitly rather than silently.
 
 PEP 503 canonicalization collapses runs of separators and lowercases names. PyYAML and pyyaml are equivalent; py_yaml canonicalizes to py-yaml. When an installed requirement explicitly requests a package extra, whypip propagates that context. Otherwise, install-time extra selection is unknown and extra-conditioned requirements remain separate conditional references. The tool does not infer selected extras or invent multi-hop paths from them.
+
+## Graph rendering contract
+
+The `graph` command consumes the existing `DependencyGraph` snapshot. Edges remain directed from requiring distributions to dependencies. The terminal renderer walks source SCC roots iteratively, expands a shared node once, labels subsequent references as shared, marks cycle-closing edges, and does not recursively expand conditional extra edges. Missing required and missing optional references are visible but never represented as installed distributions. The selected-root view is the active dependency closure plus conditional references declared by nodes in that closure.
+
+Automatic ANSI color is restricted to TTY output and is disabled by `NO_COLOR`; callers can force or disable color. Unicode connectors are used only when `sys.stdout.encoding` can encode them; legacy console encodings fall back to ASCII automatically, and callers can also force ASCII. JSON output uses the deterministic `whypip.graph.v1` schema. Graphviz DOT is emitted directly from that same graph data and has no Graphviz runtime dependency.
 
 ## Doctor and root-evidence contract
 

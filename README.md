@@ -8,13 +8,13 @@
 
 **A zero-runtime-dependency Python dependency and environment inspector with a stable CLI and Python API for Python 3.9+.**
 
-whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization.
+whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also renders the full dependency graph as Unicode/ANSI trees or Graphviz DOT, compares foreign virtual environments, provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization.
 
 > **Zero runtime dependencies are a release invariant.** The installed application uses only the Python standard library. Build, test, lint and security tools are development-only and are never declared as runtime dependencies.
 
 ## Status
 
-Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, policy configuration, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
+Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection and visualization, foreign-environment comparison, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, policy configuration, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
 
 ## CI and release validation
 
@@ -71,6 +71,15 @@ The development sync command creates .venv when absent, installs whypip as an ed
     whypip doctor --venv /path/to/.venv --json
     whypip slim --venv /path/to/.venv --json
 
+    # Visualize the installed dependency graph
+    whypip graph
+    whypip graph --root fastapi
+    whypip graph --root fastapi --no-color
+    whypip graph --root fastapi --ascii
+    whypip graph --root fastapi --format dot > dependencies.dot
+    whypip graph --format json
+    whypip graph --venv /path/to/.venv --root fastapi
+
     # Compare two virtual environments using metadata only
     whypip compare /path/to/.venv-dev /path/to/.venv-prod
     whypip compare /path/to/.venv-dev /path/to/.venv-prod --json
@@ -98,7 +107,17 @@ The development sync command creates .venv when absent, installs whypip as an ed
     # Module invocation
     python -m whypip numpy
 
-The graph JSON output uses a versioned schema identifier, stable key ordering and deterministic package/path ordering. `whypip doctor --json` uses `whypip.doctor.v1`; `whypip slim --json` uses `whypip.slim.v1`; and `whypip compare --json` uses `whypip.compare.v1`. The reports do not include a wall-clock timestamp.
+The environment summary uses `whypip.summary.v1`; `whypip graph --format json` uses `whypip.graph.v1`; doctor, slim and comparison use `whypip.doctor.v1`, `whypip.slim.v1` and `whypip.compare.v1`. These reports use deterministic ordering and do not include a wall-clock timestamp.
+
+## Dependency graph visualization
+
+`whypip graph` renders the installed graph using the same `DependencyGraph` model as dependency explanations. Edges point from the package that declares a requirement to the required package. `--root PACKAGE` limits the view to that package and its active dependency closure.
+
+The default tree uses Unicode connectors when the output encoding supports them and falls back to ASCII automatically on legacy consoles. ANSI color is enabled automatically only for an interactive terminal; `NO_COLOR` disables it. Use `--color` or `--no-color` to override detection, and `--ascii` for terminals or logs that cannot display tree characters. Shared dependencies are marked as already expanded, cycles are explicitly identified, and source strongly-connected components are retained as graph roots.
+
+Optional extra-conditioned requirements are shown as conditional references, not expanded as unconditional dependencies. Missing requirements are shown separately from installed packages. This avoids implying that an extra was selected when installed metadata cannot establish that fact.
+
+Use `--format json` for the versioned `whypip.graph.v1` interchange schema or `--format dot` to export Graphviz DOT. Both formats are generated from the same graph model; Graphviz is not a runtime dependency.
 
 ## Dependency and extras semantics
 
@@ -203,8 +222,8 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (implemented on `main`).
 - v0.4.0 — AST import inventory and dependency synchronization (implemented on `main`).
 - v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (published on PyPI).
-- v1.1.0 — metadata-only virtual-environment comparison, PEP 440-aware version matching and `whypip.compare.v1` JSON output (in development).
-- v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (planned).
+- v1.1.0 — metadata-only virtual-environment comparison, PEP 440-aware version matching and `whypip.compare.v1` JSON output (published on PyPI).
+- v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (in development).
 - v1.3.0 — structural dependency-graph comparison and graph-diff reporting (planned).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).

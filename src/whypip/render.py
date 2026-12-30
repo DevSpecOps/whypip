@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import sys
-from typing import Dict, List, Mapping, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from whypip.graph import DependencyGraph, ExplanationPath
 
@@ -80,6 +81,356 @@ def explanation_data(
         "path_count": len(active_paths) + len(optional_paths),
     }
 
+
+
+def _reachable_nodes(graph: DependencyGraph, root: Optional[str]) -> Set[str]:
+    if root is None:
+        return set(graph.distributions)
+    if root not in graph.distributions:
+        return set()
+    adjacency: Dict[str, List[str]] = {
+        name: [] for name in graph.distributions
+    }
+    for edge in graph.active_edges:
+        adjacency[edge.source].append(edge.target)
+    for neighbours in adjacency.values():
+        neighbours.sort()
+    reachable = {root}
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        for neighbour in adjacency[current]:
+            if neighbour not in reachable:
+                reachable.add(neighbour)
+                pending.append(neighbour)
+    return reachable
+
+
+def dependency_graph_data(
+    graph: DependencyGraph,
+    root: Optional[str] = None,
+) -> Dict[str, object]:
+    included = _reachable_nodes(graph, root)
+    optional_edges = tuple(
+        edge for edge in graph.optional_edges if edge.source in included
+    )
+    visible_nodes = included.union(edge.target for edge in optional_edges)
+    missing = tuple(
+        item for item in graph.missing_dependencies if item.source in included
+    )
+    nodes = [
+        {
+            "name": graph.distributions[name].name,
+            "canonical_name": name,
+            "version": graph.distributions[name].version,
+            "provided_extras": list(graph.distributions[name].provided_extras),
+        }
+        for name in sorted(visible_nodes)
+    ]
+    active_edges = [
+        {"source": edge.source, "target": edge.target}
+        for edge in graph.active_edges
+        if edge.source in included and edge.target in included
+    ]
+    optional_records = [
+        {"source": edge.source, "target": edge.target, "extra": edge.extra}
+        for edge in optional_edges
+    ]
+    missing_records = [
+        {"source": item.source, "target": item.target, "extra": item.extra}
+        for item in missing
+    ]
+    if root is None:
+        root_components = [
+            list(component) for component in graph.root_components
+        ]
+    else:
+        root_components = [[root]]
+    return {
+        "schema_version": "whypip.graph.v1",
+        "selected_root": root,
+        "distribution_count": len(nodes),
+        "active_edge_count": len(active_edges),
+        "optional_edge_count": len(optional_records),
+        "missing_dependency_count": len(missing_records),
+        "root_components": root_components,
+        "nodes": nodes,
+        "active_edges": active_edges,
+        "optional_edges": optional_records,
+        "missing_dependencies": missing_records,
+    }
+
+
+def _paint(value: str, code: str, enabled: bool) -> str:
+    if not enabled:
+        return value
+    return "\x1b[{0}m{1}\x1b[0m".format(code, value)
+
+
+def _supports_unicode_tree() -> bool:
+    encoding = getattr(sys.stdout, "encoding", None)
+    if encoding is None:
+        return True
+    try:
+        "├── └── │   →".encode(encoding)
+    except (LookupError, UnicodeEncodeError):
+        return False
+    return True
+
+
+def render_dependency_tree(
+    graph: DependencyGraph,
+    root: Optional[str] = None,
+    color: Optional[bool] = None,
+    ascii_only: bool = False,
+) -> str:
+    if root is not None and root not in graph.distributions:
+        return "Package {0!r} is not installed in this environment.".format(root)
+    use_color = (
+        sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        if color is None
+        else color
+    )
+    ascii_only = ascii_only or not _supports_unicode_tree()
+    included = _reachable_nodes(graph, root)
+    active_by_source: Dict[str, List[str]] = {
+        name: [] for name in included
+    }
+    optional_by_source: Dict[str, List[Tuple[str, Optional[str]]]] = {
+        name: [] for name in included
+    }
+    missing_by_source: Dict[str, List[Tuple[str, Optional[str]]]] = {
+        name: [] for name in included
+    }
+    active_edges = [
+        edge for edge in graph.active_edges
+        if edge.source in included and edge.target in included
+    ]
+    optional_edges = [
+        edge for edge in graph.optional_edges if edge.source in included
+    ]
+    missing_edges = [
+        item for item in graph.missing_dependencies if item.source in included
+    ]
+    for edge in active_edges:
+        active_by_source[edge.source].append(edge.target)
+    for edge in optional_edges:
+        optional_by_source[edge.source].append((edge.target, edge.extra))
+    for item in missing_edges:
+        missing_by_source[item.source].append((item.target, item.extra))
+    for active_values in active_by_source.values():
+        active_values.sort()
+    for optional_values in optional_by_source.values():
+        optional_values.sort(key=lambda item: (item[0], item[1] or ""))
+    for missing_values in missing_by_source.values():
+        missing_values.sort(key=lambda item: (item[0], item[1] or ""))
+
+    optional_targets = {edge.target for edge in optional_edges}
+    visible_nodes = included.union(optional_targets)
+    roots = (
+        [(root, (root,))]
+        if root is not None
+        else [(component[0], component) for component in graph.root_components]
+    )
+    lines = [
+        "whypip dependency graph",
+        "Direction: requiring package -> dependency",
+        "Packages shown: {0} | active edges: {1} | optional references: {2} | missing references: {3}".format(
+            len(visible_nodes),
+            len(active_edges),
+            len(optional_edges),
+            len(missing_edges),
+        ),
+    ]
+    if not roots:
+        lines.append("  (no installed distributions)")
+        return "\n".join(lines)
+
+    branch_last = "└── " if not ascii_only else "\\-- "
+    branch_more = "├── " if not ascii_only else "|-- "
+    continuation_last = "    "
+    continuation_more = "│   " if not ascii_only else "|   "
+    cycle_arrow = "→" if not ascii_only else "->"
+    expanded: Set[str] = set()
+    stack: List[Tuple[str, str, bool, frozenset[str], str, Optional[str], Tuple[str, ...]]] = []
+    for index in range(len(roots) - 1, -1, -1):
+        name, component = roots[index]
+        stack.append(
+            (
+                name,
+                "",
+                index == len(roots) - 1,
+                frozenset(),
+                "root",
+                None,
+                component,
+            )
+        )
+
+    while stack:
+        name, prefix, is_last, ancestors, relation, extra, component = stack.pop()
+        connector = branch_last if is_last else branch_more
+        package = graph.distributions.get(name)
+        if relation == "missing":
+            label = "{0} [missing required]".format(name)
+            if extra is not None:
+                label = "{0} [missing optional, extra={1}]".format(name, extra)
+            lines.append(prefix + connector + _paint(label, "31", use_color))
+            continue
+        if package is None:
+            continue
+        label = "{0}=={1}".format(package.name, package.version)
+        if relation == "root" and root is not None:
+            label += " [selected root]"
+        elif relation == "root" and len(component) > 1:
+            label += " [root cycle component: {0}]".format(", ".join(component))
+        elif relation == "optional":
+            label += " [optional, extra={0}]".format(extra or "unknown")
+            lines.append(prefix + connector + _paint(label, "33", use_color))
+            continue
+        elif name in ancestors:
+            label += " [cycle {0} {1}]".format(cycle_arrow, package.name)
+            lines.append(prefix + connector + _paint(label, "35", use_color))
+            continue
+        elif name in expanded:
+            label += " [shared; already expanded]"
+            lines.append(prefix + connector + _paint(label, "2", use_color))
+            continue
+        if relation == "root":
+            label = _paint(label, "1;36", use_color)
+        lines.append(prefix + connector + label)
+        expanded.add(name)
+        next_prefix = prefix + (
+            continuation_last if is_last else continuation_more
+        )
+        children: List[Tuple[str, str, Optional[str]]] = []
+        children.extend(
+            ("active", target, None) for target in active_by_source.get(name, [])
+        )
+        children.extend(
+            ("optional", target, child_extra)
+            for target, child_extra in optional_by_source.get(name, [])
+        )
+        children.extend(
+            ("missing", target, child_extra)
+            for target, child_extra in missing_by_source.get(name, [])
+        )
+        for child_index in range(len(children) - 1, -1, -1):
+            child_kind, child_name, child_extra = children[child_index]
+            stack.append(
+                (
+                    child_name,
+                    next_prefix,
+                    child_index == len(children) - 1,
+                    ancestors.union((name,)),
+                    child_kind,
+                    child_extra,
+                    (child_name,),
+                )
+            )
+    return "\n".join(lines)
+
+
+def _dot_quote(value: str) -> str:
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+    )
+    return '"{0}"'.format(escaped)
+
+
+def render_graphviz(
+    graph: DependencyGraph,
+    root: Optional[str] = None,
+) -> str:
+    data = dependency_graph_data(graph, root)
+    node_records = data["nodes"]
+    active_edges = data["active_edges"]
+    optional_edges = data["optional_edges"]
+    missing_records = data["missing_dependencies"]
+    if not isinstance(node_records, list):
+        raise TypeError("Graph node records must be a list")
+    if not isinstance(active_edges, list):
+        raise TypeError("Graph active edges must be a list")
+    if not isinstance(optional_edges, list):
+        raise TypeError("Graph optional edges must be a list")
+    if not isinstance(missing_records, list):
+        raise TypeError("Graph missing dependency records must be a list")
+
+    root_names = (
+        {root}
+        if root is not None
+        else {
+            name
+            for component in graph.root_components
+            for name in component
+        }
+    )
+    lines = [
+        "digraph whypip {",
+        '  graph [rankdir="LR"];',
+        '  node [shape="box"];',
+    ]
+    for record in node_records:
+        if not isinstance(record, dict):
+            continue
+        canonical_name = str(record["canonical_name"])
+        label = "{0}=={1}".format(record["name"], record["version"])
+        attributes = ["label={0}".format(_dot_quote(label))]
+        if canonical_name in root_names:
+            attributes.append('shape="doubleoctagon"')
+        lines.append(
+            "  {0} [{1}];".format(
+                _dot_quote(canonical_name), ", ".join(attributes)
+            )
+        )
+
+    missing_names = sorted(
+        {str(record["target"]) for record in missing_records if isinstance(record, dict)}
+    )
+    for name in missing_names:
+        lines.append(
+            "  {0} [label={1}, color=\"red\", style=\"dashed\"];".format(
+                _dot_quote(name),
+                _dot_quote("{0} (missing)".format(name)),
+            )
+        )
+
+    for edge in active_edges:
+        if isinstance(edge, dict):
+            lines.append(
+                "  {0} -> {1};".format(
+                    _dot_quote(str(edge["source"])),
+                    _dot_quote(str(edge["target"])),
+                )
+            )
+    for edge in optional_edges:
+        if isinstance(edge, dict):
+            label = "optional extra={0}".format(edge["extra"] or "unknown")
+            lines.append(
+                "  {0} -> {1} [style=\"dashed\", color=\"orange\", label={2}];".format(
+                    _dot_quote(str(edge["source"])),
+                    _dot_quote(str(edge["target"])),
+                    _dot_quote(label),
+                )
+            )
+    for item in missing_records:
+        if not isinstance(item, dict):
+            continue
+        label = "missing"
+        if item["extra"] is not None:
+            label = "missing optional extra={0}".format(item["extra"])
+        lines.append(
+            "  {0} -> {1} [style=\"dashed\", color=\"red\", label={2}];".format(
+                _dot_quote(str(item["source"])),
+                _dot_quote(str(item["target"])),
+                _dot_quote(label),
+            )
+        )
+    lines.append("}")
+    return "\n".join(lines) + "\n"
 
 def render_json(data: Mapping[str, object]) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"

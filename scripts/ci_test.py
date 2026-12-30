@@ -139,7 +139,28 @@ def main() -> int:
     )
     if sync.get("passed") is not True:
         raise RuntimeError("Repository dependency synchronization did not pass.")
+
+    graph_json = json_command(
+        module_cli,
+        ["graph", "--root", "whypip", "--format", "json"],
+        "whypip.graph.v1",
+    )
+    if graph_json.get("found") is not True or graph_json.get("selected_root") != "whypip":
+        raise RuntimeError("Dependency graph JSON did not resolve the installed whypip root.")
+    tree = run(
+        [*module_cli, "graph", "--root", "whypip", "--no-color"],
+        label="dependency graph tree",
+    )
+    if "whypip==" not in tree.stdout or chr(27) + "[" in tree.stdout:
+        raise RuntimeError("Dependency graph tree output is missing or unexpectedly colored.")
+    dot = run(
+        [*module_cli, "graph", "--root", "whypip", "--format", "dot"],
+        label="dependency graph DOT",
+    )
+    if not dot.stdout.startswith("digraph whypip {") or not dot.stdout.endswith("}" + chr(10)):
+        raise RuntimeError("Dependency graph DOT output is malformed.")
     print("PASS: doctor, slim, imports, sync and versioned JSON schemas")
+    print("PASS: tree, JSON and DOT dependency graph renderers")
 
     if not inspect_graph().distributions:
         raise RuntimeError("Public inspect_graph() returned an empty environment.")

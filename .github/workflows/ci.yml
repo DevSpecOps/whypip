@@ -165,6 +165,12 @@ jobs:
           set -e
           test "$COMPARE_STATUS" -eq 1
           python -c "import json; d=json.load(open('compare-diff.json', encoding='utf-8')); assert d['summary']['added_count']==1 and d['added'][0]['canonical_name']=='whypip-wheel-smoke'; print('Comparison diff and exit-code smoke checks passed')"
+          .wheel-test/bin/whypip graph --root whypip --format json > graph.json
+          python -c "import json; d=json.load(open('graph.json', encoding='utf-8')); assert d['schema_version']=='whypip.graph.v1' and d['found'] and any(n['canonical_name']=='whypip' for n in d['nodes']); print('Graph JSON smoke check passed')"
+          .wheel-test/bin/whypip graph --root whypip --no-color > graph-tree.txt
+          python -c "from pathlib import Path; t=Path('graph-tree.txt').read_text(encoding='utf-8'); assert 'whypip==' in t and chr(27)+'[' not in t; print('Graph tree smoke check passed')"
+          .wheel-test/bin/whypip graph --root whypip --format dot > graph.dot
+          python -c "from pathlib import Path; d=Path('graph.dot').read_text(encoding='utf-8'); assert d.startswith('digraph whypip {') and d.endswith('}'+chr(10)); print('Graphviz DOT smoke check passed')"
           .wheel-test/bin/python -c "import importlib.metadata as m; assert not (m.distribution('whypip').requires or [])"
 
   pr-gate:

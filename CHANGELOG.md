@@ -4,6 +4,15 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-30
+
+### Added
+
+- `whypip graph` terminal dependency graph renderer with Unicode/ASCII trees, automatic or forced ANSI color, `NO_COLOR` support, legacy-console ASCII fallback and selected-root filtering.
+- Explicit visual markers for shared dependencies, strongly-connected root cycles, conditional extra references and missing required/optional dependencies.
+- `whypip.graph.v1` deterministic JSON and Graphviz DOT output generated from the existing dependency graph model without adding runtime dependencies.
+- Cross-platform shared CI and clean-wheel smoke coverage for terminal, JSON and DOT graph outputs.
+
 ## [1.1.0] — 2026-12-30
 
 ### Added
