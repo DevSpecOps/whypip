@@ -8,13 +8,13 @@
 
 **A zero-runtime-dependency Python dependency and environment inspector with a stable CLI and Python API for Python 3.9+.**
 
-whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also renders the full dependency graph as Unicode/ANSI trees or Graphviz DOT, compares foreign virtual environments, provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization.
+whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also renders the full dependency graph as Unicode/ANSI trees or Graphviz DOT, compares foreign virtual environments, provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization and policy enforcement, including installed-distribution allowlists.
 
 > **Zero runtime dependencies are a release invariant.** The installed application uses only the Python standard library. Build, test, lint and security tools are development-only and are never declared as runtime dependencies.
 
 ## Status
 
-Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection and visualization, foreign-environment comparison, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, dependency policy enforcement, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
+Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection and visualization, foreign-environment comparison, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, required/forbidden dependency policy and installed-distribution allowlists, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
 
 ## CI and release validation
 
@@ -179,6 +179,7 @@ policy_report = check_policy(
     Policy(
         required_distributions=("requests>=2.31,<3",),
         forbidden_distributions=("pycrypto",),
+        allowed_distributions=("requests>=2.31,<3", "idna>=3.6"),
     ),
     graph,
 )
@@ -208,11 +209,18 @@ forbidden_distributions = [
   "pycrypto",
   "urllib3<1.26",
 ]
+allowed_distributions = [
+  "requests>=2.31,<3",
+  "idna>=3.6",
+  "certifi===2026.11.20",
+]
 ```
 
-Supported settings are `max_paths` (positive integer), `doctor_strict` (boolean), `slim_max_mb` (finite non-negative decimal MB budget), `required_distributions`, and `forbidden_distributions`. The two distribution rules accept arrays of PEP 508 requirement strings, including PEP 440 version constraints and environment markers. Direct URLs and `extra` markers are rejected because selected extras cannot be inferred from installed metadata.
+Supported settings are `max_paths` (positive integer), `doctor_strict` (boolean), `slim_max_mb` (finite non-negative decimal MB budget), `required_distributions`, `forbidden_distributions`, and `allowed_distributions`. All three rule arrays accept PEP 508 requirement strings, including PEP 440 version constraints and environment markers. Direct URLs, package extras and `extra` markers are rejected because selected extras cannot be inferred from installed metadata.
 
-Run `whypip policy check` to evaluate these rules against the current environment, or use `--venv PATH` to inspect another virtual environment without activating it. `--config PATH` selects an alternate project policy file and `--json` emits `whypip.policy.v1`. Exit status `1` means a rule failed, no rules are configured, or evaluation was incomplete; status `2` means configuration or inspection failed. An empty policy never produces a vacuous PASS. The evaluator is read-only and never installs or removes packages. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
+When `allowed_distributions` is configured, every installed distribution must match at least one applicable rule. Multiple rules for the same package are alternatives; version specifiers constrain the installed version. A marker-conditioned rule only authorizes the package when that marker is true for the inspected environment. Inactive rules do not allow the package.
+
+Run `whypip policy check` to evaluate these rules against the current environment, or use `--venv PATH` to inspect another virtual environment without activating it. `--config PATH` selects an alternate project policy file and `--json` emits `whypip.policy.v1`. Exit status `1` means a required, forbidden or allowlist rule failed, no rules are configured, or evaluation was incomplete; status `2` means configuration or inspection failed. An empty policy never produces a vacuous PASS. The evaluator is read-only and never installs or removes packages. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
 
 ## Foreign virtual environments
 
@@ -272,6 +280,7 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v1.3.0 — structural dependency-graph comparison, shared-relationship reporting and `whypip.graph-diff.v1` output (published on PyPI).
 - v1.4.0 — compact optional-extra graph summaries, `--include-optional` expansion and separate required/optional missing counts (published on PyPI).
 - v1.5.0 — required/forbidden dependency policy checks, PEP 440 constraints, PEP 508 markers and `whypip.policy.v1` JSON (in development).
+- v1.6.0 — installed-distribution allowlists with per-package version constraints and marker-aware authorization (in development).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 

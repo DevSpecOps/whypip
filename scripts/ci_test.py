@@ -189,11 +189,35 @@ def main() -> int:
     if not public_graph.distributions:
         raise RuntimeError("Public inspect_graph() returned an empty environment.")
     policy_report = check_policy(
-        Policy(required_distributions=("whypip>=1.5.0,<2",)),
+        Policy(required_distributions=("whypip>=1.6.0,<2",)),
         public_graph,
     )
     if not policy_report.passed:
         raise RuntimeError("Public check_policy() did not pass a satisfied policy.")
+    allow_rules = tuple(
+        "{0}==={1}".format(item.name, item.version)
+        for item in public_graph.distributions.values()
+    )
+    allowlist_report = check_policy(
+        Policy(allowed_distributions=allow_rules),
+        public_graph,
+    )
+    if not allowlist_report.passed:
+        raise RuntimeError("Public check_policy() did not pass an exact-version allowlist.")
+    first_distribution = next(iter(public_graph.distributions.values()))
+    partial_allowlist = check_policy(
+        Policy(
+            allowed_distributions=(
+                "{0}==={1}".format(first_distribution.name, first_distribution.version),
+            )
+        ),
+        public_graph,
+    )
+    if not any(
+        finding.code == "distribution-not-allowed"
+        for finding in partial_allowlist.findings
+    ):
+        raise RuntimeError("Public check_policy() did not reject unlisted installed distributions.")
     if inspect_doctor().distribution_count < 1:
         raise RuntimeError("Public inspect_doctor() did not inspect the active environment.")
     if inspect_slim().distribution_count < 1:
@@ -204,7 +228,7 @@ def main() -> int:
         policy_config = Path(temporary) / "policy.toml"
         policy_config.write_text(
             "[tool.whypip]" + chr(10)
-            + "required_distributions = [\"whypip>=1.5.0,<2\"]" + chr(10)
+            + "required_distributions = [\"whypip>=1.6.0,<2\"]" + chr(10)
             + "forbidden_distributions = [\"whypip-ci-never-installed\"]" + chr(10),
             encoding="utf-8",
         )

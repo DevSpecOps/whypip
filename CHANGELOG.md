@@ -4,6 +4,19 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-30
+
+### Added
+
+- Add `allowed_distributions` to `[tool.whypip]` as a PEP 508 requirement array with PEP 440 version constraints and environment markers.
+- Enforce the allowlist against every installed distribution: each installed package must match at least one active rule; matching rules for the same package are combined as alternatives.
+- Report unlisted distributions and allowed-version mismatches in `whypip.policy.v1`, including an additive `allowed_rule_count` summary field.
+- Extend shared CI and clean-wheel checks to prove exact-version allowlist success and rejection of an injected unlisted distribution.
+
+### Changed
+
+- Preserve positional construction compatibility for the public `PolicyReport` dataclass by adding `allowed_rule_count` as a trailing defaulted field.
+
 ## [1.5.0] — 2026-12-30
 
 ### Added

@@ -73,3 +73,11 @@
 - Add deterministic `whypip.policy.v1` JSON and text reports plus non-zero exit status on findings or incomplete evaluation.
 - Fail closed on absent rules, unavailable marker context and non-PEP 440 versions when a constrained rule requires comparison.
 - Keep the runtime dependency set empty and expose the read-only evaluator through the public Python API.
+
+## v1.6.0 — Installed-distribution allowlists (in development)
+
+- Add `allowed_distributions` PEP 508 requirement arrays to `[tool.whypip]`.
+- Require every installed distribution to match at least one active allowlist rule when an allowlist is configured.
+- Combine multiple rules for the same package as alternatives and evaluate PEP 440 versions plus PEP 508 markers against the target environment.
+- Report unlisted distributions, version mismatches and indeterminate version metadata without false PASS results.
+- Add an additive `allowed_rule_count` to `whypip.policy.v1`, keeping `PolicyReport` constructor compatibility.

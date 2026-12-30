@@ -45,3 +45,7 @@ Patch and minor releases preserve the documented public entry points and existin
 ## Dependency policy output
 
 The `whypip.policy.v1` schema is introduced in v1.5.0 by `whypip policy check --json`. It reports configured required and forbidden rules, skipped marker-conditioned rules, findings, metadata warnings, marker warnings and whether evaluation was complete. A policy only passes when at least one rule is configured, evaluation is complete, and no rule findings exist. The report does not modify the inspected environment. The `check_policy(policy, graph, environment=None, environment_target=None)` API returns `PolicyReport`; policy checks over a foreign environment use the metadata-only `EnvironmentTarget` snapshot.
+
+## Allowlist extension
+
+v1.6.0 adds `allowed_distributions` as a third policy-rule array. When non-empty, every installed distribution must match at least one active rule. Multiple rules with the same canonical distribution name are alternatives. Markers are evaluated against the inspected target environment; a false marker does not authorize the package. Constrained versions use PEP 440 matching, and an unparseable version produces an incomplete result rather than a false PASS. The `whypip.policy.v1` JSON schema gains an additive `summary.allowed_rule_count` field. `PolicyReport.allowed_rule_count` is appended as a defaulted field to preserve existing positional construction of the v1.5 public dataclass.

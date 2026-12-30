@@ -13,7 +13,7 @@ from whypip.policy import (
     _parse_string_array,
     load_policy,
 )
-from whypip.policy_check import policy_report_data
+from whypip.policy_check import PolicyReport, policy_report_data
 
 
 class FakeDistribution:
@@ -37,13 +37,15 @@ def test_policy_parses_required_and_forbidden_requirement_arrays(tmp_path):
     _write_policy(
         tmp_path / "pyproject.toml",
         'required_distributions = ["requests>=2.31,<3", "idna>=3.6"]\n'
-        'forbidden_distributions = ["pycrypto", "urllib3<1.26"]\n',
+        'forbidden_distributions = ["pycrypto", "urllib3<1.26"]\n'
+        'allowed_distributions = ["requests>=2.31,<3", "idna>=3.6"]\n',
     )
 
     policy = load_policy(tmp_path)
 
     assert policy.required_distributions == ("requests>=2.31,<3", "idna>=3.6")
     assert policy.forbidden_distributions == ("pycrypto", "urllib3<1.26")
+    assert policy.allowed_distributions == ("requests>=2.31,<3", "idna>=3.6")
 
 
 def test_policy_toml_strings_follow_literal_and_basic_escape_rules():
@@ -98,6 +100,9 @@ def test_policy_parses_multiline_arrays_and_comments(tmp_path):
         'required_distributions = ["", "requests>=2"]\n',
         'required_distributions = [["requests>=2"]]\n',
         'required_distributions = ["requests[security]>=2"]\n',
+        'allowed_distributions = ["requests @ https://example.invalid/pkg.whl"]\n',
+        'allowed_distributions = []\n',
+        'allowed_distributions = ["requests; extra == \\"docs\\""]\n',
         'required_distributions = ["requests @ https://example.invalid/request.whl"]\n',
         'required_distributions = ["requests; extra == \\"test\\""]\n',
         'required_distributions = ["requests>>2"]\n',
@@ -121,6 +126,103 @@ def test_public_policy_api_rejects_extra_marker_rules():
             ),
             graph,
         )
+
+
+def test_allowed_policy_rules_cover_every_installed_distribution():
+    graph = _graph(
+        FakeDistribution("requests", "2.31.0"),
+        FakeDistribution("idna", "3.7"),
+        FakeDistribution("pycrypto", "2.6.1"),
+    )
+
+    report = check_policy(
+        Policy(
+            allowed_distributions=(
+                "requests>=2.31,<3",
+                "idna>=3.6",
+            )
+        ),
+        graph,
+    )
+
+    assert report.allowed_rule_count == 2
+    assert len(report.findings) == 1
+    assert report.findings[0].code == "distribution-not-allowed"
+    assert report.findings[0].canonical_name == "pycrypto"
+    assert report.passed is False
+
+
+def test_allowed_policy_rules_enforce_pep440_versions():
+    graph = _graph(
+        FakeDistribution("requests", "2.29.0"),
+        FakeDistribution("idna", "3.7"),
+    )
+
+    report = check_policy(
+        Policy(
+            allowed_distributions=(
+                "requests>=2.31,<3",
+                "idna>=3.6",
+            )
+        ),
+        graph,
+    )
+
+    assert len(report.findings) == 1
+    assert report.findings[0].code == "allowed-version-mismatch"
+    assert report.findings[0].canonical_name == "requests"
+    assert report.findings[0].installed_version == "2.29.0"
+
+
+def test_allowed_policy_rules_support_markers_and_skip_non_applicable_rules():
+    graph = _graph(
+        FakeDistribution("old-runtime", "1.0"),
+        FakeDistribution("requests", "2.31.0"),
+    )
+
+    report = check_policy(
+        Policy(
+            allowed_distributions=(
+                "old-runtime; python_version < '3.10'",
+                "requests>=2.31; python_version >= '3.10'",
+            )
+        ),
+        graph,
+        environment={"python_version": "3.11"},
+    )
+
+    assert len(report.findings) == 1
+    assert report.findings[0].code == "distribution-not-allowed"
+    assert report.findings[0].canonical_name == "old-runtime"
+    assert report.skipped_rule_count == 1
+    assert report.passed is False
+
+
+def test_allowed_policy_non_pep440_version_fails_closed_when_comparison_is_unknown():
+    graph = _graph(FakeDistribution("legacy-package", "custom-build"))
+
+    report = check_policy(
+        Policy(allowed_distributions=("legacy-package>=1",)),
+        graph,
+    )
+
+    assert report.findings == ()
+    assert report.complete is False
+    assert report.passed is False
+    assert "Cannot evaluate allowed version rules" in report.warnings[0]
+
+
+def test_allowed_policy_accepts_arbitrary_equality_for_non_pep440_versions():
+    graph = _graph(FakeDistribution("legacy-package", "custom-build"))
+
+    report = check_policy(
+        Policy(allowed_distributions=("legacy-package===custom-build",)),
+        graph,
+    )
+
+    assert report.findings == ()
+    assert report.complete is True
+    assert report.passed is True
 
 
 def test_required_policy_rules_check_presence_and_pep440_versions():
@@ -256,7 +358,7 @@ def test_empty_policy_fails_closed_instead_of_reporting_a_vacuous_pass():
     assert report.complete is False
     assert report.findings == ()
     assert report.warnings == (
-        "No required_distributions or forbidden_distributions rules are configured.",
+        "No required_distributions, forbidden_distributions or allowed_distributions rules are configured.",
     )
 
 
@@ -330,11 +432,20 @@ def test_foreign_marker_warnings_only_gate_rules_that_use_environment_markers():
     )
 
 
+def test_policy_report_keeps_v15_positional_constructor_compatibility():
+    report = PolicyReport(1, 0, 0, 0, (), (), (), None)
+
+    assert report.allowed_rule_count == 0
+    assert report.complete is True
+    assert report.passed is True
+
+
 def test_policy_report_json_is_deterministic_and_versioned():
     graph = _graph(FakeDistribution("legacy-package", "1.0"))
     policy = Policy(
         required_distributions=("requests>=2",),
         forbidden_distributions=("legacy-package",),
+        allowed_distributions=("legacy-package>=1",),
     )
 
     first = policy_report_data(check_policy(policy, graph))
@@ -343,6 +454,7 @@ def test_policy_report_json_is_deterministic_and_versioned():
     assert first == second
     assert first["schema_version"] == "whypip.policy.v1"
     assert first["summary"]["finding_count"] == 2
+    assert first["summary"]["allowed_rule_count"] == 1
     assert first["summary"]["passed"] is False
 
 
@@ -386,7 +498,7 @@ def test_policy_cli_empty_config_fails_closed(tmp_path, monkeypatch, capsys):
     assert payload["summary"]["passed"] is False
     assert payload["summary"]["complete"] is False
     assert payload["summary"]["finding_count"] == 0
-    assert "No required_distributions or forbidden_distributions rules are configured." in payload["warnings"]
+    assert "No required_distributions, forbidden_distributions or allowed_distributions rules are configured." in payload["warnings"]
 
 
 def test_policy_cli_reports_missing_config_as_inspection_error(tmp_path, capsys):
