@@ -20,6 +20,8 @@ class Policy:
     required_distributions: Tuple[str, ...] = ()
     forbidden_distributions: Tuple[str, ...] = ()
     allowed_distributions: Tuple[str, ...] = ()
+    max_dependency_depth: Optional[int] = None
+    forbid_dependency_cycles: bool = False
 
 
 _POLICY_RULE_KEYS = {
@@ -27,7 +29,13 @@ _POLICY_RULE_KEYS = {
     "forbidden_distributions",
     "allowed_distributions",
 }
-_POLICY_KEYS = {"max_paths", "doctor_strict", "slim_max_mb"}.union(_POLICY_RULE_KEYS)
+_POLICY_KEYS = {
+    "max_paths",
+    "doctor_strict",
+    "slim_max_mb",
+    "max_dependency_depth",
+    "forbid_dependency_cycles",
+}.union(_POLICY_RULE_KEYS)
 _INTEGER_PATTERN = re.compile(
     r"^[+-]?(?:0|[1-9](?:_?\d)*|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*"
     r"|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*)$"
@@ -349,6 +357,23 @@ def _validate_policy(values: Dict[str, object]) -> Policy:
             raise PolicyConfigurationError("[tool.whypip].slim_max_mb must be a finite non-negative number.")
         slim_max_mb = float(slim_max_mb)
 
+    max_dependency_depth = values.get("max_dependency_depth")
+    if max_dependency_depth is not None:
+        if (
+            isinstance(max_dependency_depth, bool)
+            or not isinstance(max_dependency_depth, int)
+            or max_dependency_depth < 1
+        ):
+            raise PolicyConfigurationError(
+                "[tool.whypip].max_dependency_depth must be a positive integer."
+            )
+
+    forbid_dependency_cycles = values.get("forbid_dependency_cycles", False)
+    if not isinstance(forbid_dependency_cycles, bool):
+        raise PolicyConfigurationError(
+            "[tool.whypip].forbid_dependency_cycles must be a boolean."
+        )
+
     required_distributions = _validate_distribution_rules(
         values.get("required_distributions", ()),
         "required_distributions",
@@ -373,6 +398,8 @@ def _validate_policy(values: Dict[str, object]) -> Policy:
         required_distributions=required_distributions,
         forbidden_distributions=forbidden_distributions,
         allowed_distributions=allowed_distributions,
+        max_dependency_depth=max_dependency_depth,
+        forbid_dependency_cycles=forbid_dependency_cycles,
     )
 
 

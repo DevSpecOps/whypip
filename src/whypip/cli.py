@@ -202,7 +202,7 @@ def create_policy_parser() -> argparse.ArgumentParser:
     check_parser = subparsers.add_parser(
         "check",
         help="check required, forbidden and allowlist distribution rules",
-        description="Check [tool.whypip] required_distributions, forbidden_distributions and allowed_distributions.",
+        description="Check distribution rules and dependency-graph depth/cycle constraints from [tool.whypip].",
     )
     check_parser.add_argument(
         "--venv",

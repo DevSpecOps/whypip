@@ -145,7 +145,7 @@ jobs:
           POLICY_PASS="$SMOKE_ROOT/policy-pass.toml"
           cat > "$POLICY_PASS" <<'TOML'
           [tool.whypip]
-          required_distributions = ["whypip>=1.6.0,<2"]
+          required_distributions = ["whypip>=1.7.0,<2"]
           forbidden_distributions = ["whypip-clean-wheel-never-installed"]
           TOML
           .wheel-test/bin/whypip policy check --config "$POLICY_PASS" --json > policy-pass.json
@@ -207,6 +207,53 @@ jobs:
           set -e
           test "$POLICY_ALLOW_STATUS" -eq 1
           python -c "import json; d=json.load(open('policy-allow-fail.json', encoding='utf-8')); assert not d['summary']['passed'] and any(f['code']=='distribution-not-allowed' and f['canonical_name']=='whypip-wheel-unlisted' for f in d['findings']); print('Unlisted distribution rejection smoke check passed')"
+          .wheel-test/bin/python - <<'PY'
+          import sysconfig
+          from pathlib import Path
+
+          site = Path(sysconfig.get_paths()["purelib"])
+          packages = {
+              "whypip-policy-root": ("whypip-policy-middle",),
+              "whypip-policy-middle": ("whypip-policy-leaf",),
+              "whypip-policy-leaf": (),
+              "whypip-policy-cycle-a": ("whypip-policy-cycle-b",),
+              "whypip-policy-cycle-b": ("whypip-policy-cycle-a",),
+          }
+          for name, requirements in packages.items():
+              directory = site / (name + "-1.0.dist-info")
+              directory.mkdir()
+              lines = [
+                  "Metadata-Version: 2.1",
+                  "Name: " + name,
+                  "Version: 1.0",
+              ]
+              lines.extend("Requires-Dist: " + requirement for requirement in requirements)
+              (directory / "METADATA").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+          GRAPH_POLICY_PASS="$SMOKE_ROOT/policy-graph-pass.toml"
+          cat > "$GRAPH_POLICY_PASS" <<'TOML'
+          [tool.whypip]
+          max_dependency_depth = 2
+          forbid_dependency_cycles = false
+          TOML
+          .wheel-test/bin/whypip policy check --config "$GRAPH_POLICY_PASS" --json > policy-graph-pass.json
+          python -c "import json; d=json.load(open('policy-graph-pass.json', encoding='utf-8')); assert d['summary']['passed'] and d['summary']['maximum_dependency_depth']==2 and d['summary']['graph_cycle_count']==1; print('SCC-condensed depth and non-forbidden cycle clean-wheel smoke check passed')"
+          GRAPH_POLICY_DEPTH="$SMOKE_ROOT/policy-graph-depth.toml"
+          printf '[tool.whypip]\nmax_dependency_depth = 1\n' > "$GRAPH_POLICY_DEPTH"
+          set +e
+          .wheel-test/bin/whypip policy check --config "$GRAPH_POLICY_DEPTH" --json > policy-graph-depth.json
+          GRAPH_DEPTH_STATUS=$?
+          set -e
+          test "$GRAPH_DEPTH_STATUS" -eq 1
+          python -c "import json; d=json.load(open('policy-graph-depth.json', encoding='utf-8')); assert not d['summary']['passed'] and any(f['code']=='maximum-depth-exceeded' for f in d['findings']); print('Maximum dependency depth rejection clean-wheel smoke check passed')"
+          GRAPH_POLICY_CYCLES="$SMOKE_ROOT/policy-graph-cycles.toml"
+          printf '[tool.whypip]\nforbid_dependency_cycles = true\n' > "$GRAPH_POLICY_CYCLES"
+          set +e
+          .wheel-test/bin/whypip policy check --config "$GRAPH_POLICY_CYCLES" --json > policy-graph-cycles.json
+          GRAPH_CYCLE_STATUS=$?
+          set -e
+          test "$GRAPH_CYCLE_STATUS" -eq 1
+          python -c "import json; d=json.load(open('policy-graph-cycles.json', encoding='utf-8')); assert not d['summary']['passed'] and d['summary']['graph_cycle_count']==1 and any(f['code']=='dependency-cycle' for f in d['findings']); print('Dependency cycle rejection clean-wheel smoke check passed')"
           LEFT_VENV="$SMOKE_ROOT/compare-left"
           RIGHT_VENV="$SMOKE_ROOT/compare-right"
           python -m venv --without-pip "$LEFT_VENV"

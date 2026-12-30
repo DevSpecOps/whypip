@@ -49,3 +49,7 @@ The `whypip.policy.v1` schema is introduced in v1.5.0 by `whypip policy check --
 ## Allowlist extension
 
 v1.6.0 adds `allowed_distributions` as a third policy-rule array. When non-empty, every installed distribution must match at least one active rule. Multiple rules with the same canonical distribution name are alternatives. Markers are evaluated against the inspected target environment; a false marker does not authorize the package. Constrained versions use PEP 440 matching, and an unparseable version produces an incomplete result rather than a false PASS. The `whypip.policy.v1` JSON schema gains an additive `summary.allowed_rule_count` field. `PolicyReport.allowed_rule_count` is appended as a defaulted field to preserve existing positional construction of the v1.5 public dataclass.
+
+## Dependency graph structural policy extension
+
+v1.7.0 adds max_dependency_depth and forbid_dependency_cycles to [tool.whypip]. Depth is measured as edge hops in the acyclic graph obtained by collapsing SCCs; cycle count remains independently observable. When cycles are forbidden, a cyclic SCC or self-loop is reported as a dependency-cycle finding. The whypip.policy.v1 JSON summary gains additive fields graph_cycle_count, maximum_dependency_depth, maximum_dependency_depth_limit, and forbid_dependency_cycles. Existing report fields and meanings are unchanged.

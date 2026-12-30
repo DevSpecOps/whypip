@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import heapq
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Set, Tuple
 
 from whypip.environment import EnvironmentTarget, environment_data
 from whypip.graph import (
@@ -42,6 +43,10 @@ class PolicyReport:
     marker_warnings: Tuple[str, ...]
     environment: Optional[EnvironmentTarget]
     allowed_rule_count: int = 0
+    graph_cycle_count: int = 0
+    maximum_dependency_depth: int = 0
+    maximum_dependency_depth_limit: Optional[int] = None
+    forbid_dependency_cycles: bool = False
 
     @property
     def complete(self) -> bool:
@@ -96,6 +101,129 @@ def _matches_version(specifier: str, installed_version: str) -> bool:
     return constraints.contains(installed_version)
 
 
+
+def _dependency_structure(
+    graph: DependencyGraph,
+) -> Tuple[Tuple[Tuple[str, ...], ...], int, Tuple[str, ...]]:
+    names = tuple(sorted(graph.distributions))
+    adjacency: Dict[str, List[str]] = {name: [] for name in names}
+    reverse: Dict[str, List[str]] = {name: [] for name in names}
+    self_loops: Set[str] = set()
+
+    for edge in graph.active_edges:
+        if edge.source not in adjacency or edge.target not in adjacency:
+            continue
+        adjacency[edge.source].append(edge.target)
+        reverse[edge.target].append(edge.source)
+        if edge.source == edge.target:
+            self_loops.add(edge.source)
+
+    for values in adjacency.values():
+        values.sort()
+    for values in reverse.values():
+        values.sort()
+
+    visited: Set[str] = set()
+    finish_order: List[str] = []
+    for start in names:
+        if start in visited:
+            continue
+        visited.add(start)
+        stack: List[Tuple[str, int]] = [(start, 0)]
+        while stack:
+            node, next_index = stack[-1]
+            neighbours = adjacency[node]
+            if next_index < len(neighbours):
+                neighbour = neighbours[next_index]
+                stack[-1] = (node, next_index + 1)
+                if neighbour not in visited:
+                    visited.add(neighbour)
+                    stack.append((neighbour, 0))
+            else:
+                stack.pop()
+                finish_order.append(node)
+
+    visited.clear()
+    components: List[Tuple[str, ...]] = []
+    for start in reversed(finish_order):
+        if start in visited:
+            continue
+        component: List[str] = []
+        pending = [start]
+        visited.add(start)
+        while pending:
+            node = pending.pop()
+            component.append(node)
+            for neighbour in reversed(reverse[node]):
+                if neighbour not in visited:
+                    visited.add(neighbour)
+                    pending.append(neighbour)
+        components.append(tuple(sorted(component)))
+
+    ordered_components = tuple(sorted(components))
+    component_index = {
+        name: index
+        for index, component in enumerate(ordered_components)
+        for name in component
+    }
+    cycles = tuple(
+        component
+        for component in ordered_components
+        if len(component) > 1 or component[0] in self_loops
+    )
+
+    component_adjacency: List[Set[int]] = [
+        set() for _ in ordered_components
+    ]
+    indegree = [0 for _ in ordered_components]
+    for edge in graph.active_edges:
+        if edge.source not in component_index or edge.target not in component_index:
+            continue
+        source_index = component_index[edge.source]
+        target_index = component_index[edge.target]
+        if source_index == target_index:
+            continue
+        if target_index not in component_adjacency[source_index]:
+            component_adjacency[source_index].add(target_index)
+            indegree[target_index] += 1
+
+    ready = [
+        index for index, incoming in enumerate(indegree) if incoming == 0
+    ]
+    heapq.heapify(ready)
+    depth = [0 for _ in ordered_components]
+    visited_components = 0
+    while ready:
+        source_index = heapq.heappop(ready)
+        visited_components += 1
+        for target_index in sorted(component_adjacency[source_index]):
+            depth[target_index] = max(
+                depth[target_index],
+                depth[source_index] + 1,
+            )
+            indegree[target_index] -= 1
+            if indegree[target_index] == 0:
+                heapq.heappush(ready, target_index)
+
+    if visited_components != len(ordered_components):
+        raise RuntimeError("Strongly-connected component condensation is not acyclic.")
+
+    maximum_depth = max(depth, default=0)
+    deepest_index = next(
+        (
+            index
+            for index, value in enumerate(depth)
+            if value == maximum_depth
+        ),
+        None,
+    )
+    deepest_component = (
+        ordered_components[deepest_index]
+        if deepest_index is not None
+        else ()
+    )
+    return cycles, maximum_depth, deepest_component
+
 def check_policy(
     policy: Policy,
     graph: DependencyGraph,
@@ -103,10 +231,26 @@ def check_policy(
     environment_target: Optional[EnvironmentTarget] = None,
 ) -> PolicyReport:
     """Evaluate read-only distribution rules against an installed metadata snapshot."""
+    if policy.max_dependency_depth is not None and (
+        isinstance(policy.max_dependency_depth, bool)
+        or not isinstance(policy.max_dependency_depth, int)
+        or policy.max_dependency_depth < 1
+    ):
+        raise PolicyConfigurationError(
+            "max_dependency_depth must be a positive integer."
+        )
+    if not isinstance(policy.forbid_dependency_cycles, bool):
+        raise PolicyConfigurationError(
+            "forbid_dependency_cycles must be a boolean."
+        )
+
     findings: List[PolicyFinding] = []
     warnings: List[str] = []
     marker_warnings: List[str] = []
     skipped_rule_count = 0
+    graph_cycles, maximum_dependency_depth, deepest_component = (
+        _dependency_structure(graph)
+    )
 
     marker_environment = environment
     if marker_environment is None and environment_target is not None:
@@ -131,9 +275,13 @@ def check_policy(
         warnings.extend(environment_target.warnings)
         if marker_rules_configured:
             marker_warnings.extend(environment_target.marker_warnings)
-    if not parsed_rules:
+    graph_policy_configured = (
+        policy.max_dependency_depth is not None
+        or policy.forbid_dependency_cycles
+    )
+    if not parsed_rules and not graph_policy_configured:
         warnings.append(
-            "No required_distributions, forbidden_distributions or allowed_distributions rules are configured."
+            "No package or graph-structure policy rules are configured."
         )
 
     active_allowed_rules: Dict[str, List[Tuple[str, RequirementSpec]]] = {}
@@ -285,6 +433,46 @@ def check_policy(
                 )
             )
 
+    if policy.forbid_dependency_cycles:
+        for component in graph_cycles:
+            representative = component[0]
+            findings.append(
+                PolicyFinding(
+                    code="dependency-cycle",
+                    rule_type="graph",
+                    requirement="forbid_dependency_cycles=true",
+                    canonical_name=representative,
+                    installed_version=graph.distributions[representative].version,
+                    specifier="",
+                    message="Active dependency cycle detected in strongly connected component: {0}.".format(
+                        ", ".join(component)
+                    ),
+                )
+            )
+
+    if (
+        policy.max_dependency_depth is not None
+        and maximum_dependency_depth > policy.max_dependency_depth
+    ):
+        representative = deepest_component[0] if deepest_component else ""
+        package = graph.distributions.get(representative)
+        findings.append(
+            PolicyFinding(
+                code="maximum-depth-exceeded",
+                rule_type="graph",
+                requirement="max_dependency_depth={0}".format(
+                    policy.max_dependency_depth
+                ),
+                canonical_name=representative,
+                installed_version=package.version if package is not None else None,
+                specifier=str(policy.max_dependency_depth),
+                message="Active dependency graph has SCC-condensed depth {0}, above configured limit {1}.".format(
+                    maximum_dependency_depth,
+                    policy.max_dependency_depth,
+                ),
+            )
+        )
+
     findings.sort(
         key=lambda item: (
             item.rule_type,
@@ -298,6 +486,10 @@ def check_policy(
         required_rule_count=len(policy.required_distributions),
         forbidden_rule_count=len(policy.forbidden_distributions),
         allowed_rule_count=len(policy.allowed_distributions),
+        graph_cycle_count=len(graph_cycles),
+        maximum_dependency_depth=maximum_dependency_depth,
+        maximum_dependency_depth_limit=policy.max_dependency_depth,
+        forbid_dependency_cycles=policy.forbid_dependency_cycles,
         skipped_rule_count=skipped_rule_count,
         findings=tuple(findings),
         warnings=tuple(sorted(set(warnings))),
@@ -319,6 +511,10 @@ def policy_report_data(report: PolicyReport) -> Dict[str, object]:
             "required_rule_count": report.required_rule_count,
             "forbidden_rule_count": report.forbidden_rule_count,
             "allowed_rule_count": report.allowed_rule_count,
+            "graph_cycle_count": report.graph_cycle_count,
+            "maximum_dependency_depth": report.maximum_dependency_depth,
+            "maximum_dependency_depth_limit": report.maximum_dependency_depth_limit,
+            "forbid_dependency_cycles": report.forbid_dependency_cycles,
             "skipped_rule_count": report.skipped_rule_count,
             "finding_count": len(report.findings),
             "warning_count": len(report.warnings),
@@ -347,11 +543,17 @@ def render_policy_report(report: PolicyReport) -> str:
     lines = [
         "whypip dependency policy",
         "Distributions inspected: {0}".format(report.distribution_count),
-        "Rules: required={0}, forbidden={1}, allowed={2}, skipped={3}".format(
+        "Rules: required={0}, forbidden={1}, allowed={2}, max_depth={3}, forbid_cycles={4}, skipped={5}".format(
             report.required_rule_count,
             report.forbidden_rule_count,
             report.allowed_rule_count,
+            report.maximum_dependency_depth_limit,
+            report.forbid_dependency_cycles,
             report.skipped_rule_count,
+        ),
+        "Graph: cycles={0} | SCC-condensed maximum depth={1}".format(
+            report.graph_cycle_count,
+            report.maximum_dependency_depth,
         ),
         "Findings: {0} | warnings: {1} | marker warnings: {2}".format(
             len(report.findings),

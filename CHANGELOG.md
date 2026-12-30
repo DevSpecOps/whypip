@@ -4,6 +4,19 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-31
+
+### Added
+
+- Add `max_dependency_depth` and `forbid_dependency_cycles` to `[tool.whypip]` for active dependency-graph structure policy.
+- Measure maximum dependency depth as dependency hops in the DAG formed by collapsing strongly connected components (SCCs); cycles are evaluated independently.
+- Report cycle counts, measured depth, configured depth limit and graph-structure findings in `whypip.policy.v1`.
+- Add unit, shared installed-package and clean-wheel checks for long dependency chains, multi-node cycles and self-loops.
+
+### Changed
+
+- Extend the existing read-only policy evaluator; runtime dependencies remain empty.
+
 ## [1.6.0] — 2026-12-30
 
 ### Added

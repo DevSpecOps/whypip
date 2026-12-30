@@ -16,6 +16,7 @@ def test_runtime_imports_are_standard_library_only():
         "functools",
         "importlib",
         "hashlib",
+        "heapq",
         "io",
         "math",
         "json",

@@ -214,11 +214,15 @@ allowed_distributions = [
   "idna>=3.6",
   "certifi===2026.11.20",
 ]
+max_dependency_depth = 8
+forbid_dependency_cycles = true
 ```
 
 Supported settings are `max_paths` (positive integer), `doctor_strict` (boolean), `slim_max_mb` (finite non-negative decimal MB budget), `required_distributions`, `forbidden_distributions`, and `allowed_distributions`. All three rule arrays accept PEP 508 requirement strings, including PEP 440 version constraints and environment markers. Direct URLs, package extras and `extra` markers are rejected because selected extras cannot be inferred from installed metadata.
 
 When `allowed_distributions` is configured, every installed distribution must match at least one applicable rule. Multiple rules for the same package are alternatives; version specifiers constrain the installed version. A marker-conditioned rule only authorizes the package when that marker is true for the inspected environment. Inactive rules do not allow the package.
+
+`max_dependency_depth` limits dependency hops after strongly connected components (SCCs) are collapsed into one node. For example, `application → framework → runtime` has depth 2. `forbid_dependency_cycles = true` rejects each cyclic SCC, including self-loops. Cycle count is reported independently; SCC condensation keeps depth finite even when cycles are present.
 
 Run `whypip policy check` to evaluate these rules against the current environment, or use `--venv PATH` to inspect another virtual environment without activating it. `--config PATH` selects an alternate project policy file and `--json` emits `whypip.policy.v1`. Exit status `1` means a required, forbidden or allowlist rule failed, no rules are configured, or evaluation was incomplete; status `2` means configuration or inspection failed. An empty policy never produces a vacuous PASS. The evaluator is read-only and never installs or removes packages. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
 
@@ -279,8 +283,9 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (published on PyPI).
 - v1.3.0 — structural dependency-graph comparison, shared-relationship reporting and `whypip.graph-diff.v1` output (published on PyPI).
 - v1.4.0 — compact optional-extra graph summaries, `--include-optional` expansion and separate required/optional missing counts (published on PyPI).
-- v1.5.0 — required/forbidden dependency policy checks, PEP 440 constraints, PEP 508 markers and `whypip.policy.v1` JSON (in development).
-- v1.6.0 — installed-distribution allowlists with per-package version constraints and marker-aware authorization (in development).
+- v1.5.0 — required/forbidden dependency policy checks, PEP 440 constraints, PEP 508 markers and `whypip.policy.v1` JSON (published on PyPI).
+- v1.6.0 — installed-distribution allowlists with per-package version constraints and marker-aware authorization (published on PyPI).
+- v1.7.0 — dependency graph maximum-depth and cycle policies using SCC-condensed graph structure (in development).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 
