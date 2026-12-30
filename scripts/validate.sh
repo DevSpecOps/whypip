@@ -29,7 +29,7 @@ ruff check src tests scripts
 mypy src/whypip
 bandit -q -r src/whypip
 python -m compileall -q src/whypip
-actionlint
+actionlint .github/workflows/*.yml
 
 printf '\n=== SOURCE AND WHEEL BUILD ===\n'
 mkdir -p "$TMP_ROOT/dist"
@@ -57,13 +57,13 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "0.2.0"
+    assert metadata.get("Version") == "1.0.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
-    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py"):
+    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py"):
         assert expected in names, expected
-    print("Wheel contains doctor, versions, slim and ast_sync modules; runtime dependencies: []")
+    print("Wheel contains doctor, versions, slim, ast_sync, environment, policy and API modules; runtime dependencies: []")
 PY
 
 printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
@@ -83,6 +83,25 @@ uv venv --python "$(command -v python)" "$TMP_ROOT/wheel-venv"
   "$TMP_ROOT/wheel-venv/bin/whypip" imports "$TMP_ROOT/import-smoke" --json > "$TMP_ROOT/imports.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" sync --check "$TMP_ROOT/import-smoke" --json > "$TMP_ROOT/sync.json"
   python -c 'import json,sys; i=json.load(open(sys.argv[1], encoding="utf-8")); s=json.load(open(sys.argv[2], encoding="utf-8")); assert i["schema_version"] == "whypip.imports.v1"; assert s["schema_version"] == "whypip.sync.v1" and s["passed"]; print("Imports and sync clean-wheel smoke checks passed")' "$TMP_ROOT/imports.json" "$TMP_ROOT/sync.json"
+  VENV_ROOT="$TMP_ROOT/foreign-venv"
+  "$TMP_ROOT/wheel-venv/bin/python" -m venv "$VENV_ROOT"
+  "$TMP_ROOT/wheel-venv/bin/whypip" --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-venv.json"
+  "$TMP_ROOT/wheel-venv/bin/whypip" doctor --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-doctor.json"
+  "$TMP_ROOT/wheel-venv/bin/whypip" slim --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-slim.json"
+  python -c 'import json,sys; e=json.load(open(sys.argv[1], encoding="utf-8")); d=json.load(open(sys.argv[2], encoding="utf-8")); s=json.load(open(sys.argv[3], encoding="utf-8")); assert e["environment"]["kind"] == "venv" and not e["environment"]["activated"] and not e["environment"]["target_packages_imported"]; assert d["environment"]["root"] == e["environment"]["root"]; assert s["environment"]["root"] == e["environment"]["root"]; print("Foreign venv metadata-only wheel smoke checks passed")' "$TMP_ROOT/foreign-venv.json" "$TMP_ROOT/foreign-doctor.json" "$TMP_ROOT/foreign-slim.json"
+  "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'
+from pathlib import Path
+import sys
+from whypip import inspect_doctor, inspect_graph, inspect_slim, inspect_venv
+
+assert inspect_graph().distributions
+assert inspect_doctor().distribution_count >= 1
+assert inspect_slim().distribution_count >= 1
+snapshot = inspect_venv(sys.argv[1])
+assert snapshot.distributions
+assert snapshot.target.root == Path(sys.argv[1]).resolve()
+print("Stable public API and foreign-venv string-path smoke checks passed")
+PY
   set +e
   "$TMP_ROOT/wheel-venv/bin/whypip" doctor --json > "$TMP_ROOT/doctor.json"
   DOCTOR_STATUS=$?

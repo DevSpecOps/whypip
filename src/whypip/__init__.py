@@ -1,7 +1,20 @@
 """Zero-runtime-dependency Python dependency and environment inspection."""
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
 
+from whypip.api import (
+    VenvInspection,
+    inspect_doctor,
+    inspect_graph,
+    inspect_slim,
+    inspect_venv,
+)
+from whypip.doctor import DoctorInspectionError, DoctorReport
+from whypip.environment import (
+    EnvironmentResolutionError,
+    EnvironmentTarget,
+    VenvDistribution,
+)
 from whypip.graph import (
     DependencyGraph,
     ExplanationPath,
@@ -10,6 +23,7 @@ from whypip.graph import (
     canonicalize_name,
 )
 from whypip.markers import MarkerSyntaxError, evaluate_marker, parse_marker
+from whypip.slim import SlimInspectionError, SlimReport
 
 __all__ = [
     "__version__",
@@ -17,8 +31,20 @@ __all__ = [
     "ExplanationPath",
     "GraphBuildError",
     "MarkerSyntaxError",
+    "DoctorInspectionError",
+    "DoctorReport",
+    "EnvironmentResolutionError",
+    "EnvironmentTarget",
+    "VenvDistribution",
+    "SlimInspectionError",
+    "SlimReport",
     "build_graph",
     "canonicalize_name",
     "evaluate_marker",
     "parse_marker",
+    "VenvInspection",
+    "inspect_graph",
+    "inspect_doctor",
+    "inspect_slim",
+    "inspect_venv",
 ]

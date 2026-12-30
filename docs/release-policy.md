@@ -6,11 +6,11 @@ Every pull request targeting `main` must pass the mandatory Linux/Windows test m
 
 Intel macOS (`x86_64`) compatibility is tested separately by `.github/workflows/macos-compat.yml` across Python 3.9–3.13. That workflow runs after updates to `main`, on release-tag pushes, weekly, and on manual dispatch. It is intentionally not a required PR check: hosted-runner capacity must not block ordinary development or merges. Its result remains visible as a separate compatibility signal; a queued or cancelled job is not a passing test.
 
-No code change reaches `main` without a pull request and successful required checks.
+No code change reaches main without a pull request and successful required checks. The OS/Python matrix calls the shared scripts/ci_test.py contract, also used by the local staged-index preflight. This keeps unit tests, installed CLI JSON schemas, dependency sync, stable API, and foreign-venv smoke checks in one executable test sequence.
 
 ## Releases
 
-A release tag `vX.Y.Z` may be published only when its exact commit is merged into `main` and the mandatory Linux/Windows test matrix and release quality/security gate pass. The release workflow validates tag/metadata equality, verifies the tag commit is on main, runs the test matrix and quality/security gates, smoke-tests the graph CLI and the versioned `whypip.doctor.v1`, `whypip.slim.v1`, `whypip.imports.v1` and `whypip.sync.v1` JSON commands, rebuilds and verifies wheel and sdist, asserts there are no runtime `Requires-Dist` fields, and publishes with PyPI Trusted Publishing (OIDC). It then creates a GitHub Release with the distributions. No PyPI API token is stored in GitHub Secrets.
+A release tag `vX.Y.Z` may be published only when its exact commit is merged into `main` and the mandatory Linux/Windows test matrix and release quality/security gate pass. The release workflow validates tag/metadata equality, verifies the tag commit is on main, runs the test matrix and quality/security gates, smoke-tests the stable public API, the graph CLI, metadata-only foreign-venv inspection, and the versioned `whypip.doctor.v1`, `whypip.slim.v1`, `whypip.imports.v1` and `whypip.sync.v1` JSON commands, rebuilds and verifies wheel and sdist, asserts there are no runtime `Requires-Dist` fields, and publishes with PyPI Trusted Publishing (OIDC). It then creates a GitHub Release with the distributions. No PyPI API token is stored in GitHub Secrets.
 
 The release workflow supports both tag pushes and manual dispatch against an existing release tag. Manual dispatch is used to retry a release without moving or recreating its tag.
 

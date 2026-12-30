@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/whypip)](https://pypi.org/project/whypip/)
 [![License](https://img.shields.io/pypi/l/whypip)](LICENSE)
 
-**A zero-runtime-dependency Python dependency graph inspector and virtual-environment diagnostic CLI for Python 3.9+.**
+**A zero-runtime-dependency Python dependency and environment inspector with a stable CLI and Python API for Python 3.9+.**
 
 whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization.
 
@@ -14,7 +14,7 @@ whypip explains why a distribution is installed by tracing dependency paths from
 
 ## Status
 
-whypip is installable from PyPI with `python -m pip install whypip`. The current `main` branch provides dependency-graph inspection, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, and AST-based import inventory with runtime/development dependency checks. Versioned packages are built from merged `main` commits and published only after the release verification gates pass.
+Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, policy configuration, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
 
 ## CI and release validation
 
@@ -36,10 +36,11 @@ Clone the repository and synchronize its development environment:
 git clone https://github.com/DevSpecOps/whypip.git
 cd whypip
 uv sync --group dev
+bash scripts/install-git-hooks.sh
 uv run bash scripts/validate.sh
 ```
 
-`uv sync` creates `.venv` when it does not exist, installs whypip as an editable project, and installs the `dev` dependency group from `pyproject.toml` / `uv.lock`.
+The development sync command creates .venv when absent, installs whypip as an editable project, and installs the dev dependency group from pyproject.toml / uv.lock. The hook installer configures the repository-local pre-commit hook. It validates the exact staged index in a temporary checkout, runs the shared GitHub CI contract on CPython 3.9–3.13, then runs the full quality/build/wheel validator. It requires uv and actionlint; the first run also provisions the supported Python interpreters.
 
 ## Usage
 
@@ -64,6 +65,11 @@ uv run bash scripts/validate.sh
 
     # Limit diagnostic findings to one distribution
     whypip doctor requests
+
+    # Inspect another virtual environment without activating it
+    whypip --venv /path/to/.venv --json
+    whypip doctor --venv /path/to/.venv --json
+    whypip slim --venv /path/to/.venv --json
 
     # Inspect RECORD-based disk footprint and shared files
     whypip slim
@@ -96,6 +102,49 @@ A root is a source strongly connected component in the condensed dependency grap
 PEP 503 canonicalization collapses runs of separators into a single hyphen and lowercases the result. For example, PyYAML and pyyaml are equivalent; py_yaml canonicalizes to py-yaml.
 
 When an installed requirement explicitly requests a package extra, whypip propagates that extra context through the graph. Otherwise, installed metadata cannot reliably prove which extras were selected at installation time. Those conditional references are shown separately rather than presented as certain active dependency paths.
+
+## Python API
+
+The stable programmatic entry points are exported from the top-level `whypip` package:
+
+```python
+from whypip import inspect_graph, inspect_doctor, inspect_slim, inspect_venv
+
+# Inspect the active interpreter (metadata only)
+graph = inspect_graph()
+doctor = inspect_doctor()
+slim = inspect_slim()
+
+# Inspect another venv without activation or target-package imports
+snapshot = inspect_venv("/path/to/.venv")
+foreign_graph = inspect_graph(
+    distributions=snapshot.distributions,
+    environment=snapshot.target.marker_environment,
+)
+```
+
+The functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` objects. Expected inspection exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, and `EnvironmentResolutionError`. The API is read-only: it never installs, removes, or modifies distributions. JSON schemas remain the CLI interchange contract.
+
+## Policy configuration
+
+whypip reads the optional `[tool.whypip]` table from the current project's `pyproject.toml`. Explicit CLI arguments override configured defaults. An alternate file can be selected with `--config`.
+
+```toml
+[tool.whypip]
+max_paths = 128
+doctor_strict = true
+slim_max_mb = 500.0
+```
+
+Supported keys are `max_paths` (positive integer), `doctor_strict` (boolean), and `slim_max_mb` (finite non-negative decimal MB budget). Unknown keys and invalid values fail with a configuration error. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
+
+## Foreign virtual environments
+
+The `--venv PATH` option is available for the graph, `doctor`, and `slim` commands. whypip reads `pyvenv.cfg`, environment-local `site-packages`, distribution metadata and RECORD entries directly. It does not activate the target, execute its Python interpreter, import target packages, or run executable lines from `.pth` files.
+
+Path-only `.pth` entries are included only when they resolve inside the selected venv. External paths, symlink escapes, and executable `.pth` lines are excluded and reported as warnings. When `include-system-site-packages = true`, base-interpreter packages are not silently mixed into the report; the target is marked incomplete with a warning. Import-time profiling is not available for a foreign venv because that feature intentionally executes package code.
+
+Python-version marker variables are derived from `pyvenv.cfg`; platform markers describe the current host running the inspection. If implementation or patch-version metadata is unavailable, it is listed separately as a marker warning in JSON and text output. The target interpreter is never executed to fill in missing values.
 
 ## Import inventory and dependency synchronization
 
@@ -141,9 +190,9 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment (implemented on `main`).
 - v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (implemented on `main`).
 - v0.4.0 — AST import inventory and dependency synchronization (implemented on `main`).
-- v1.0.0 — stable API, JSON schema, policy configuration and foreign-venv inspection.
+- v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (release candidate; publication follows mandatory CI).
 
-See the detailed roadmap, architecture and release policy in docs/.
+See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 
 ## License
 

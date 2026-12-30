@@ -44,18 +44,8 @@ jobs:
           assert requirements == [], requirements
           PY
           python -m pip check
-      - name: Run unit and differential tests
-        run: python -m pytest -q
-      - name: Verify installed CLI
-        run: |
-          python -m whypip --version
-          python -m whypip --json
-          whypip --version
-          whypip --json
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'doctor', '--json'],capture_output=True,text=True); assert r.returncode in (0,1), (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.slim.v1'; print('Slim JSON smoke check passed')"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'imports', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.imports.v1'; print('Import inventory smoke check passed')"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'sync', '--check', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.sync.v1' and d['passed']; print('Dependency sync smoke check passed')"
+      - name: Run shared GitHub CI contract
+        run: python scripts/ci_test.py
 
   quality:
     name: Static Quality, Security and Wheel Validation
@@ -88,7 +78,7 @@ jobs:
       - name: Add actionlint to PATH
         run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Lint GitHub workflows
-        run: actionlint
+        run: actionlint .github/workflows/*.yml
       - name: Compile all source
         run: python -m compileall -q src/whypip
       - name: Build wheel and source distribution
@@ -120,7 +110,7 @@ jobs:
               for expected in (
                   "whypip/__init__.py", "whypip/__main__.py", "whypip/cli.py",
                   "whypip/graph.py", "whypip/markers.py", "whypip/render.py",
-                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py",
+                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py",
               ):
                   assert expected in names, expected
               print("Verified wheel:", wheel)
@@ -146,6 +136,12 @@ jobs:
           .wheel-test/bin/whypip imports "$SMOKE_ROOT" --json > imports.json
           .wheel-test/bin/whypip sync --check "$SMOKE_ROOT" --json > sync.json
           python -c "import json; i=json.load(open('imports.json', encoding='utf-8')); s=json.load(open('sync.json', encoding='utf-8')); assert i['schema_version']=='whypip.imports.v1'; assert s['schema_version']=='whypip.sync.v1' and s['passed']; print('Imports and sync clean-wheel smoke checks passed')"
+          VENV_ROOT="$SMOKE_ROOT/foreign-venv"
+          python -m venv "$VENV_ROOT"
+          .wheel-test/bin/whypip --venv "$VENV_ROOT" --json > foreign-venv.json
+          .wheel-test/bin/whypip doctor --venv "$VENV_ROOT" --json > foreign-doctor.json
+          .wheel-test/bin/whypip slim --venv "$VENV_ROOT" --json > foreign-slim.json
+          python -c "import json; e=json.load(open('foreign-venv.json', encoding='utf-8')); d=json.load(open('foreign-doctor.json', encoding='utf-8')); s=json.load(open('foreign-slim.json', encoding='utf-8')); assert e['environment']['kind']=='venv' and not e['environment']['activated'] and not e['environment']['target_packages_imported']; assert d['environment']['root']==e['environment']['root']; assert s['environment']['root']==e['environment']['root']; print('Foreign venv metadata-only wheel smoke checks passed')"
           .wheel-test/bin/python -c "import importlib.metadata as m; assert not (m.distribution('whypip').requires or [])"
 
   pr-gate:

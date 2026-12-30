@@ -4,6 +4,23 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-30
+
+### Added
+
+- Stable top-level Python API: `inspect_graph`, `inspect_doctor`, `inspect_slim` and `inspect_venv`, with documented result objects and inspection exceptions.
+- Validated `[tool.whypip]` policy configuration for `max_paths`, `doctor_strict` and `slim_max_mb`; explicit CLI arguments take precedence.
+- Metadata-only inspection of foreign virtual environments through `--venv` and `inspect_venv`, without activation, target-interpreter execution or target-package imports.
+- Safe handling of venv-local `.pth` paths and symlink boundaries; executable `.pth` lines and paths outside the selected environment are excluded and reported.
+- Explicit environment and marker warnings, including missing interpreter details and omitted system-site packages.
+- Compatibility and public API stability policy for CPython 3.9–3.13.
+
+### Changed
+
+- Added optional foreign-environment metadata to graph, doctor and slim JSON output without changing the meaning of existing schema fields.
+- Promoted the documented Python API and CLI behavior to the v1.0 compatibility baseline.
+- Updated CI and release validation with foreign-venv smoke coverage and checks for the stable API.
+
 ## [0.2.0] — 2026-12-29
 
 ### Added

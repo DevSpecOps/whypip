@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+TMP_BASE="$(printenv TMPDIR || printf '/tmp')"
+TMP_ROOT="$(mktemp -d "$TMP_BASE/whypip-staged-index.XXXXXX")"
+cleanup() {
+  rm -rf "$TMP_ROOT"
+}
+trap cleanup EXIT
+
+SNAPSHOT="$TMP_ROOT/staged-tree"
+mkdir -p "$SNAPSHOT"
+
+printf '\n=== MATERIALIZE EXACT GIT INDEX ===\n'
+git checkout-index --all --prefix="$SNAPSHOT/"
+
+if [[ ! -f "$SNAPSHOT/scripts/preflight.sh" ]]; then
+  printf '%s\n' 'FAIL: scripts/preflight.sh is not present in the staged index.' >&2
+  printf '%s\n' 'Stage the preflight implementation before committing it.' >&2
+  exit 1
+fi
+
+printf '\n=== RUN FULL PREFLIGHT AGAINST STAGED CONTENT ===\n'
+(
+  cd "$SNAPSHOT"
+  bash scripts/preflight.sh
+)

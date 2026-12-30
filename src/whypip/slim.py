@@ -54,7 +54,7 @@ class SlimDistribution(Protocol):
     def read_text(self, filename: str) -> Optional[str]:
         ...
 
-    def locate_file(self, path: str) -> Any:
+    def locate_file(self, path: str) -> Optional[Any]:
         ...
 
 
@@ -160,6 +160,13 @@ def _collect_record_files(
                 seen_for_distribution.add(relative_path)
                 try:
                     located = distribution.locate_file(relative_path)
+                    if located is None:
+                        warnings.add(
+                            "{0}: a RECORD path escapes the selected inspection root and was excluded.".format(
+                                canonical
+                            )
+                        )
+                        continue
                     path = Path(str(located))
                     if not path.is_file():
                         if Path(relative_path).suffix.lower() not in {".pyc", ".pyo"} and "__pycache__" not in Path(relative_path).parts:
@@ -224,6 +231,7 @@ def _root_blockers(
 
 def run_slim(
     distributions: Optional[Iterable[SlimDistribution]] = None,
+    environment: Optional[Mapping[str, str]] = None,
 ) -> SlimReport:
     try:
         source = list(
@@ -236,11 +244,13 @@ def run_slim(
         raise SlimInspectionError("Cannot enumerate installed distributions: {0}".format(error)) from error
 
     try:
-        graph = build_graph(cast(Iterable[DistributionLike], source))
+        graph = build_graph(cast(Iterable[DistributionLike], source), environment)
     except (GraphBuildError, OSError, ValueError) as error:
         raise SlimInspectionError("Cannot build the installed dependency graph: {0}".format(error)) from error
 
-    root_evidence = assess_root_evidence(cast(Iterable[DoctorDistribution], source))
+    root_evidence = assess_root_evidence(
+        cast(Iterable[DoctorDistribution], source), environment
+    )
     evidence = {item.canonical_name: item.status for item in root_evidence}
     names_by_distribution: Dict[int, str] = {}
     for distribution in source:

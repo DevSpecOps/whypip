@@ -5,11 +5,18 @@ import importlib.metadata
 import math
 import sys
 from pathlib import Path
-from typing import Optional, Sequence, cast
+from typing import Any, Optional, Sequence, Tuple, cast
 
 from whypip import __version__, ast_sync
 from whypip.doctor import DoctorReport, doctor_data, render_doctor, run_doctor
+from whypip.environment import (
+    EnvironmentTarget,
+    distributions_for_environment,
+    environment_data,
+    resolve_venv,
+)
 from whypip.graph import build_graph, canonicalize_name
+from whypip.policy import Policy, load_policy
 from whypip.render import (
     explanation_data,
     render_explanation,
@@ -56,9 +63,11 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-paths",
         type=_positive_integer,
-        default=256,
-        help="maximum dependency paths to render (default: 256)",
+        default=None,
+        help="maximum dependency paths to render (default: policy or 256)",
     )
+    parser.add_argument("--venv", type=Path, help="inspect a foreign virtual environment without activation")
+    parser.add_argument("--config", type=Path, help="read [tool.whypip] policy from this pyproject.toml")
     parser.add_argument(
         "--version",
         action="version",
@@ -97,6 +106,8 @@ def create_slim_parser() -> argparse.ArgumentParser:
         type=_nonnegative_finite_float,
         help="fail when the unique RECORD footprint exceeds this decimal MB budget",
     )
+    parser.add_argument("--venv", type=Path, help="inspect a foreign virtual environment without activation")
+    parser.add_argument("--config", type=Path, help="read [tool.whypip] policy from this pyproject.toml")
     parser.add_argument(
         "--profile-imports",
         action="store_true",
@@ -120,13 +131,47 @@ def create_doctor_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="emit deterministic machine-readable JSON",
     )
-    parser.add_argument(
+    strict_group = parser.add_mutually_exclusive_group()
+    strict_group.add_argument(
         "--strict",
+        dest="strict",
         action="store_true",
         help="return 1 when warnings are present as well as errors",
     )
+    strict_group.add_argument(
+        "--no-strict",
+        dest="strict",
+        action="store_false",
+        help="do not fail on warnings, overriding policy configuration",
+    )
+    parser.set_defaults(strict=None)
+    parser.add_argument("--venv", type=Path, help="inspect a foreign virtual environment without activation")
+    parser.add_argument("--config", type=Path, help="read [tool.whypip] policy from this pyproject.toml")
     return parser
 
+
+
+def _load_inspection_context(
+    venv_path: Optional[Path],
+    config_path: Optional[Path],
+) -> Tuple[Policy, Optional[EnvironmentTarget], Optional[Tuple[Any, ...]]]:
+    policy = load_policy(config_file=config_path)
+    if venv_path is None:
+        return policy, None, None
+    target = resolve_venv(venv_path)
+    distributions = distributions_for_environment(target)
+    return policy, target, distributions
+
+
+def _environment_banner(target: EnvironmentTarget) -> str:
+    lines = [
+        "Target venv: {0}".format(target.root),
+        "Python: {0} ({1})".format(target.python_full_version, target.implementation),
+        "Inspection mode: metadata-only; environment was not activated and target packages were not imported.",
+    ]
+    lines.extend("Warning: {0}".format(item) for item in target.warnings)
+    lines.extend("Marker warning: {0}".format(item) for item in target.marker_warnings)
+    return "\n".join(lines)
 
 def _doctor_main(argv: Sequence[str]) -> int:
     parser = create_doctor_parser()
@@ -139,10 +184,20 @@ def _doctor_main(argv: Sequence[str]) -> int:
             parser.error(str(error))
 
     try:
-        report = run_doctor()
+        policy, environment_target, distributions = _load_inspection_context(
+            arguments.venv, arguments.config
+        )
+        if environment_target is None:
+            report = run_doctor()
+        else:
+            report = run_doctor(
+                distributions=distributions,
+                environment=environment_target.marker_environment,
+            )
     except Exception as error:
         print("whypip: doctor inspection failed: {0}".format(error), file=sys.stderr)
         return 2
+    strict = policy.doctor_strict if arguments.strict is None else arguments.strict
 
     if target is not None:
         matched = any(
@@ -151,6 +206,8 @@ def _doctor_main(argv: Sequence[str]) -> int:
         if not matched:
             if arguments.json:
                 payload = doctor_data(report)
+                if environment_target is not None:
+                    payload["environment"] = environment_data(environment_target)
                 payload["target"] = target
                 payload["found"] = False
                 sys.stdout.write(render_json(payload))
@@ -172,14 +229,21 @@ def _doctor_main(argv: Sequence[str]) -> int:
 
     if arguments.json:
         payload = doctor_data(report)
+        if environment_target is not None:
+            payload["environment"] = environment_data(environment_target)
         if target is not None:
             payload["target"] = target
             payload["found"] = True
         sys.stdout.write(render_json(payload))
     else:
+        if environment_target is not None:
+            print(_environment_banner(environment_target))
         print(render_doctor(report))
 
-    if report.error_count or (arguments.strict and report.warning_count):
+    environment_warning = bool(
+        environment_target and (environment_target.warnings or environment_target.marker_warnings)
+    )
+    if report.error_count or (strict and (report.warning_count or environment_warning)):
         return 1
     return 0
 
@@ -202,12 +266,37 @@ def _slim_main(argv: Sequence[str]) -> int:
             parser.error(str(error))
     if arguments.profile_imports and target is None:
         parser.error("--profile-imports requires a package argument")
+    if arguments.profile_imports and arguments.venv is not None:
+        parser.error("--profile-imports is not supported for a foreign venv")
 
     try:
-        report = run_slim()
+        policy, environment_target, distributions = _load_inspection_context(
+            arguments.venv, arguments.config
+        )
+        if environment_target is None:
+            report = run_slim()
+        else:
+            report = run_slim(
+                distributions=distributions,
+                environment=environment_target.marker_environment,
+            )
     except Exception as error:
         print("whypip: slim inspection failed: {0}".format(error), file=sys.stderr)
         return 2
+
+    max_mb = policy.slim_max_mb if arguments.max_mb is None else arguments.max_mb
+    if environment_target is not None and environment_target.warnings:
+        report = SlimReport(
+            distribution_count=report.distribution_count,
+            total_unique_bytes=report.total_unique_bytes,
+            total_claimed_bytes=report.total_claimed_bytes,
+            exclusive_bytes=report.exclusive_bytes,
+            shared_bytes=report.shared_bytes,
+            estimated_reclaimable_bytes=report.estimated_reclaimable_bytes,
+            packages=report.packages,
+            warnings=tuple(sorted(set(report.warnings).union(environment_target.warnings))),
+            profile=report.profile,
+        )
 
     selected = None
     if target is not None:
@@ -218,6 +307,8 @@ def _slim_main(argv: Sequence[str]) -> int:
         if selected is None:
             if arguments.json:
                 payload = slim_data(report)
+                if environment_target is not None:
+                    payload["environment"] = environment_data(environment_target)
                 payload["target"] = target
                 payload["found"] = False
                 sys.stdout.write(render_json(payload))
@@ -239,7 +330,11 @@ def _slim_main(argv: Sequence[str]) -> int:
     if arguments.profile_imports and selected is not None:
         distribution = None
         try:
-            for item in importlib.metadata.distributions():
+            for item in (
+                distributions
+                if distributions is not None
+                else importlib.metadata.distributions()
+            ):
                 name = item.metadata["Name"]
                 if name and canonicalize_name(name) == target:
                     distribution = item
@@ -268,37 +363,42 @@ def _slim_main(argv: Sequence[str]) -> int:
         payload["target"] = target
         payload["found"] = True
     budget_failed = False
-    if arguments.max_mb is not None:
+    if max_mb is not None:
         actual_mb = report.total_unique_bytes / 1_000_000
-        exceeded = actual_mb > arguments.max_mb
+        exceeded = actual_mb > max_mb
         complete = not report.warnings
         budget_failed = exceeded or not complete
         payload["budget"] = {
-            "max_mb": arguments.max_mb,
+            "max_mb": max_mb,
             "actual_mb": actual_mb,
             "exceeded": exceeded,
             "accounting_complete": complete,
             "passed": not budget_failed,
         }
 
+    if environment_target is not None:
+        payload["environment"] = environment_data(environment_target)
+
     if arguments.json:
         sys.stdout.write(render_json(payload))
     else:
+        if environment_target is not None:
+            print(_environment_banner(environment_target))
         print(render_slim(report))
-        if arguments.max_mb is not None:
+        if max_mb is not None:
             actual_mb = report.total_unique_bytes / 1_000_000
             if budget_failed:
-                if actual_mb > arguments.max_mb:
+                if actual_mb > max_mb:
                     print("Budget FAIL: {0:.3f} MB exceeds {1:.3f} MB.".format(
-                        actual_mb, arguments.max_mb
+                        actual_mb, max_mb
                     ))
                 else:
                     print("Budget FAIL: accounting is incomplete; observed {0:.3f} MB against {1:.3f} MB limit.".format(
-                        actual_mb, arguments.max_mb
+                        actual_mb, max_mb
                     ))
             else:
                 print("Budget PASS: {0:.3f} MB <= {1:.3f} MB.".format(
-                    actual_mb, arguments.max_mb
+                    actual_mb, max_mb
                 ))
 
     if budget_failed:
@@ -320,6 +420,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _sync_main(values[1:])
     parser = create_parser()
     arguments = parser.parse_args(values)
+    try:
+        policy, environment_target, distributions = _load_inspection_context(
+            arguments.venv, arguments.config
+        )
+    except Exception as error:
+        print("whypip: inspection setup failed: {0}".format(error), file=sys.stderr)
+        return 2
+    max_paths = policy.max_paths if arguments.max_paths is None else arguments.max_paths
     target: Optional[str] = None
     if arguments.package is not None:
         try:
@@ -327,21 +435,36 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except ValueError as error:
             parser.error(str(error))
     try:
-        graph = build_graph()
+        if environment_target is None:
+            graph = build_graph()
+        else:
+            graph = build_graph(
+                distributions=distributions,
+                environment=environment_target.marker_environment,
+            )
     except Exception as error:
         print("whypip: inspection failed: {0}".format(error), file=sys.stderr)
         return 2
     if target is None:
         if arguments.json:
-            sys.stdout.write(render_json(summary_data(graph)))
+            payload = summary_data(graph)
+            if environment_target is not None:
+                payload["environment"] = environment_data(environment_target)
+            sys.stdout.write(render_json(payload))
         else:
+            if environment_target is not None:
+                print(_environment_banner(environment_target))
             print(render_summary(graph))
         return 0
-    active, optional, truncated = graph.find_paths(target, arguments.max_paths)
+    active, optional, truncated = graph.find_paths(target, max_paths)
     data = explanation_data(graph, target, active, optional, truncated)
+    if environment_target is not None:
+        data["environment"] = environment_data(environment_target)
     if arguments.json:
         sys.stdout.write(render_json(data))
     else:
+        if environment_target is not None:
+            print(_environment_banner(environment_target))
         print(render_explanation(graph, target, active, optional, truncated))
     return 0 if target in graph.distributions else 1
 

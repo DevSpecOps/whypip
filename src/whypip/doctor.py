@@ -43,7 +43,7 @@ class DoctorDistribution(Protocol):
     def read_text(self, filename: str) -> Optional[str]:
         ...
 
-    def locate_file(self, path: str) -> Path:
+    def locate_file(self, path: str) -> Optional[Path]:
         ...
 
 
@@ -210,6 +210,16 @@ def _scan_record(
                 "error",
                 name,
                 "Cannot resolve RECORD path: {0}".format(error),
+                path=relative_path,
+            )
+            continue
+        if file_path is None:
+            _add_finding(
+                findings,
+                "record_path_outside_environment",
+                "warning",
+                name,
+                "A RECORD path resolves outside the selected inspection root and was excluded.",
                 path=relative_path,
             )
             continue
@@ -469,6 +479,7 @@ def _load_distribution_records(
 def _check_dependency_health(
     records: Sequence[_DistributionRecord],
     findings: List[Finding],
+    marker_environment: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, List[_DistributionRecord]]:
     by_name: Dict[str, List[_DistributionRecord]] = defaultdict(list)
     for record in records:
@@ -494,6 +505,8 @@ def _check_dependency_health(
     requested_extras: Dict[str, Set[str]] = {name: set() for name in by_name}
     active: Set[Tuple[int, int]] = set()
     environment = default_environment()
+    if marker_environment is not None:
+        environment.update(marker_environment)
     changed = True
     while changed:
         changed = False
@@ -587,6 +600,7 @@ def _check_dependency_health(
 def _assess_orphans(
     records: Sequence[_DistributionRecord],
     by_name: Mapping[str, Sequence[_DistributionRecord]],
+    marker_environment: Optional[Mapping[str, str]] = None,
 ) -> Tuple[OrphanAssessment, ...]:
     unique_records: Dict[str, _DistributionRecord] = {
         name: values[0]
@@ -608,6 +622,8 @@ def _assess_orphans(
             seen_contexts.add((name, ""))
 
     environment = default_environment()
+    if marker_environment is not None:
+        environment.update(marker_environment)
     while pending:
         source, extra_context = pending.popleft()
         record = unique_records[source]
@@ -669,6 +685,7 @@ def _assess_orphans(
 
 def assess_root_evidence(
     distributions: Optional[Iterable[DoctorDistribution]] = None,
+    environment: Optional[Mapping[str, str]] = None,
 ) -> Tuple[OrphanAssessment, ...]:
     try:
         source = list(
@@ -689,11 +706,12 @@ def assess_root_evidence(
     for record in records:
         if record.canonical_name is not None:
             by_name[record.canonical_name].append(record)
-    return _assess_orphans(records, by_name)
+    return _assess_orphans(records, by_name, environment)
 
 
 def run_doctor(
     distributions: Optional[Iterable[DoctorDistribution]] = None,
+    environment: Optional[Mapping[str, str]] = None,
 ) -> DoctorReport:
     try:
         source = list(
@@ -711,8 +729,8 @@ def run_doctor(
 
     findings: List[Finding] = []
     records = _load_distribution_records(source, findings)
-    by_name = _check_dependency_health(records, findings)
-    orphan_assessments = _assess_orphans(records, by_name)
+    by_name = _check_dependency_health(records, findings, environment)
+    orphan_assessments = _assess_orphans(records, by_name, environment)
     severity_order = {"error": 0, "warning": 1, "info": 2}
     ordered_findings = tuple(
         sorted(

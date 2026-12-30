@@ -329,3 +329,32 @@ def test_slim_cli_requires_target_for_import_profile():
     with pytest.raises(SystemExit) as error:
         main(["slim", "--profile-imports"])
     assert error.value.code == 2
+
+
+def test_slim_uses_foreign_python_marker_environment_for_dependency_closure(tmp_path):
+    application = FakeDistribution(
+        tmp_path / "application",
+        "application",
+        requested=True,
+        requires=["legacy-runtime; python_version < '3.10'"],
+        files={"application.py": b"a"},
+    )
+    dependency = FakeDistribution(
+        tmp_path / "legacy",
+        "legacy-runtime",
+        files={"legacy.py": b"l"},
+    )
+
+    foreign = run_slim(
+        [application, dependency],
+        environment={"python_version": "3.9", "python_full_version": "3.9.18"},
+    )
+    modern = run_slim(
+        [application, dependency],
+        environment={"python_version": "3.11", "python_full_version": "3.11.18"},
+    )
+
+    foreign_dependency = _package(foreign, "legacy-runtime")
+    modern_dependency = _package(modern, "legacy-runtime")
+    assert foreign_dependency.status == "dependency"
+    assert modern_dependency.status == "unknown"

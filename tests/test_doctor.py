@@ -240,3 +240,48 @@ def test_assess_root_evidence_does_not_scan_record(tmp_path):
 
     statuses = {item.canonical_name: item.status for item in assessments}
     assert statuses == {"application": "requested", "framework": "dependency"}
+
+
+def test_doctor_uses_foreign_python_marker_environment_for_dependency_checks(tmp_path):
+    application = FakeDistribution(
+        tmp_path / "application",
+        "application",
+        requires=["old-runtime; python_version < '3.10'"],
+    )
+
+    host_report = run_doctor([application], environment={"python_version": "3.11"})
+    foreign_report = run_doctor(
+        [application],
+        environment={"python_version": "3.9", "python_full_version": "3.9.18"},
+    )
+
+    assert "dependency_missing" not in {item.code for item in host_report.findings}
+    assert "dependency_missing" in {item.code for item in foreign_report.findings}
+
+
+def test_doctor_uses_foreign_python_marker_environment_for_root_evidence(tmp_path):
+    application = FakeDistribution(
+        tmp_path / "application",
+        "application",
+        requires=["legacy-runtime; python_version < '3.10'"],
+        requested=True,
+    )
+    dependency = FakeDistribution(tmp_path / "legacy", "legacy-runtime")
+
+    foreign = run_doctor(
+        [application, dependency],
+        environment={"python_version": "3.9", "python_full_version": "3.9.18"},
+    )
+    modern = run_doctor(
+        [application, dependency],
+        environment={"python_version": "3.11", "python_full_version": "3.11.18"},
+    )
+
+    foreign_status = {
+        item.canonical_name: item.status for item in foreign.orphan_assessments
+    }
+    modern_status = {
+        item.canonical_name: item.status for item in modern.orphan_assessments
+    }
+    assert foreign_status["legacy-runtime"] == "dependency"
+    assert modern_status["legacy-runtime"] == "unknown"
