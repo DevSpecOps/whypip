@@ -22,6 +22,8 @@ class Policy:
     allowed_distributions: Tuple[str, ...] = ()
     max_dependency_depth: Optional[int] = None
     forbid_dependency_cycles: bool = False
+    forbid_missing_required_dependencies: bool = False
+    forbid_missing_optional_dependencies: bool = False
 
 
 _POLICY_RULE_KEYS = {
@@ -35,6 +37,8 @@ _POLICY_KEYS = {
     "slim_max_mb",
     "max_dependency_depth",
     "forbid_dependency_cycles",
+    "forbid_missing_required_dependencies",
+    "forbid_missing_optional_dependencies",
 }.union(_POLICY_RULE_KEYS)
 _INTEGER_PATTERN = re.compile(
     r"^[+-]?(?:0|[1-9](?:_?\d)*|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*"
@@ -374,6 +378,22 @@ def _validate_policy(values: Dict[str, object]) -> Policy:
             "[tool.whypip].forbid_dependency_cycles must be a boolean."
         )
 
+    forbid_missing_required_dependencies = values.get(
+        "forbid_missing_required_dependencies", False
+    )
+    if not isinstance(forbid_missing_required_dependencies, bool):
+        raise PolicyConfigurationError(
+            "[tool.whypip].forbid_missing_required_dependencies must be a boolean."
+        )
+
+    forbid_missing_optional_dependencies = values.get(
+        "forbid_missing_optional_dependencies", False
+    )
+    if not isinstance(forbid_missing_optional_dependencies, bool):
+        raise PolicyConfigurationError(
+            "[tool.whypip].forbid_missing_optional_dependencies must be a boolean."
+        )
+
     required_distributions = _validate_distribution_rules(
         values.get("required_distributions", ()),
         "required_distributions",
@@ -400,6 +420,8 @@ def _validate_policy(values: Dict[str, object]) -> Policy:
         allowed_distributions=allowed_distributions,
         max_dependency_depth=max_dependency_depth,
         forbid_dependency_cycles=forbid_dependency_cycles,
+        forbid_missing_required_dependencies=forbid_missing_required_dependencies,
+        forbid_missing_optional_dependencies=forbid_missing_optional_dependencies,
     )
 
 

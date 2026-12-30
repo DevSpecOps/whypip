@@ -51,6 +51,20 @@ def test_policy_parses_graph_structure_constraints(tmp_path):
     )
 
 
+def test_policy_parses_missing_dependency_integrity_constraints(tmp_path):
+    _write_config(
+        tmp_path / "pyproject.toml",
+        "[tool.whypip]\n"
+        "forbid_missing_required_dependencies = true\n"
+        "forbid_missing_optional_dependencies = false\n",
+    )
+
+    assert load_policy(tmp_path) == Policy(
+        forbid_missing_required_dependencies=True,
+        forbid_missing_optional_dependencies=False,
+    )
+
+
 def test_policy_parses_underscored_integers_and_whole_number_budget(tmp_path):
     _write_config(
         tmp_path / "pyproject.toml",
@@ -77,6 +91,8 @@ def test_policy_parses_underscored_integers_and_whole_number_budget(tmp_path):
         "[tool.whypip]\nmax_dependency_depth = true\n",
         "[tool.whypip]\nmax_dependency_depth = 1.5\n",
         "[tool.whypip]\nforbid_dependency_cycles = 1\n",
+        "[tool.whypip]\nforbid_missing_required_dependencies = 1\n",
+        "[tool.whypip]\nforbid_missing_optional_dependencies = \"true\"\n",
         "[tool.whypip]\nmax_paths = 12\n[tool.whypip]\ndoctor_strict = true\n",
     ],
 )

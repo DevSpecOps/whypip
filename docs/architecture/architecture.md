@@ -96,6 +96,12 @@ The policy engine can enforce max_dependency_depth and forbid_dependency_cycles 
 
 The SCC algorithm and topological-depth pass are iterative and deterministic; they do not recurse or import a third-party graph library. Graph findings share the existing whypip.policy.v1 contract and fail the policy with exit status 1. The additive summary fields are graph_cycle_count, maximum_dependency_depth, maximum_dependency_depth_limit, and forbid_dependency_cycles.
 
+## Missing dependency integrity policies
+
+The graph records unresolved references as `MissingDependency(source, target, extra)`. A `None` extra denotes an unconditional required dependency; a non-empty extra identifies a reference which applies to a provided optional extra. Policy evaluation always counts these groups independently as `missing_required_dependency_count` and `missing_optional_dependency_count`. `forbid_missing_required_dependencies` and `forbid_missing_optional_dependencies` independently turn the corresponding group into `missing-required-dependency` or `missing-optional-dependency` findings. A policy which enables only the required flag may therefore pass with unresolved optional documentation/test extras while still exposing their count.
+
+The two flags are available for current and metadata-only foreign environments. Installed metadata does not reveal which extras were selected by the installer; consequently, enabling `forbid_missing_optional_dependencies` evaluates every missing reference conditioned on a provided extra, not only extras known to have been requested. The optional rule is disabled by default and should be enabled only when every declared extra is in policy scope. The flags are strict booleans in TOML and the public Python API; direct non-boolean values fail with `PolicyConfigurationError`. The `whypip.policy.v1` summary adds the two counts and two configured flags without reinterpreting existing fields. `PolicyReport` appends these as defaulted fields to preserve positional construction compatibility.
+
 ## Foreign virtual-environment boundary
 
 Foreign venv discovery reads `pyvenv.cfg` and distribution metadata from venv-local site-packages directories. It never activates or executes the target interpreter and never imports target packages. It reads path-only `.pth` entries only when they resolve inside the selected venv. Executable `.pth` lines and external paths are excluded and surfaced as warnings.
