@@ -57,7 +57,7 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "1.5.0"
+    assert metadata.get("Version") == "1.6.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
@@ -151,7 +151,7 @@ PY
   POLICY_PASS="$TMP_ROOT/policy-pass.toml"
   cat > "$POLICY_PASS" <<'TOML'
 [tool.whypip]
-required_distributions = ["whypip>=1.5.0,<2"]
+required_distributions = ["whypip>=1.6.0,<2"]
 forbidden_distributions = ["whypip-wheel-never-installed"]
 TOML
   "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$POLICY_PASS" --json > "$TMP_ROOT/policy-pass.json"
@@ -176,6 +176,44 @@ TOML
   set -e
   test "$POLICY_EMPTY_STATUS" -eq 1
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.policy.v1" and not d["summary"]["passed"] and not d["summary"]["complete"]; print("Clean-wheel empty policy fails-closed smoke check passed")' "$TMP_ROOT/policy-empty.json"
+  POLICY_ALLOW="$TMP_ROOT/policy-allow.toml"
+  "$TMP_ROOT/wheel-venv/bin/python" - "$POLICY_ALLOW" <<'PY'
+import json
+import sys
+from pathlib import Path
+from importlib import metadata
+rules = [
+    "{0}==={1}".format(item.metadata["Name"], item.version)
+    for item in metadata.distributions()
+]
+assert rules
+Path(sys.argv[1]).write_text(
+    "[tool.whypip]\nallowed_distributions = ["
+    + ", ".join(json.dumps(rule) for rule in rules)
+    + "]\n",
+    encoding="utf-8",
+)
+PY
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$POLICY_ALLOW" --json > "$TMP_ROOT/policy-allow.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.policy.v1" and d["summary"]["passed"] and d["summary"]["allowed_rule_count"] > 0; print("Clean-wheel exact-version allowlist smoke check passed")' "$TMP_ROOT/policy-allow.json"
+  "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+site = next((root / "lib").glob("python*/site-packages"))
+metadata = site / "whypip-wheel-unlisted-1.0.dist-info"
+metadata.mkdir()
+(metadata / "METADATA").write_text(
+    "Metadata-Version: 2.1\nName: whypip-wheel-unlisted\nVersion: 1.0\n",
+    encoding="utf-8",
+)
+PY
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$POLICY_ALLOW" --json > "$TMP_ROOT/policy-allow-fail.json"
+  POLICY_ALLOW_STATUS=$?
+  set -e
+  test "$POLICY_ALLOW_STATUS" -eq 1
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.policy.v1" and not d["summary"]["passed"] and any(f["code"] == "distribution-not-allowed" and f["canonical_name"] == "whypip-wheel-unlisted" for f in d["findings"]); print("Clean-wheel unlisted-distribution rejection smoke check passed")' "$TMP_ROOT/policy-allow-fail.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format dot > "$TMP_ROOT/graph.dot"
   python -c 'from pathlib import Path; import sys; d=Path(sys.argv[1]).read_text(encoding="utf-8"); assert d.startswith("digraph whypip {") and d.endswith("}" + chr(10)); print("Clean-wheel Graphviz DOT smoke check passed")' "$TMP_ROOT/graph.dot"
   "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'
@@ -185,7 +223,7 @@ from whypip import Policy, check_policy, inspect_doctor, inspect_graph, inspect_
 
 graph = inspect_graph()
 assert graph.distributions
-assert check_policy(Policy(required_distributions=("whypip>=1.5.0,<2",)), graph).passed
+assert check_policy(Policy(required_distributions=("whypip>=1.6.0,<2",)), graph).passed
 assert inspect_doctor().distribution_count >= 1
 assert inspect_slim().distribution_count >= 1
 snapshot = inspect_venv(sys.argv[1])

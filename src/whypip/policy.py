@@ -19,9 +19,14 @@ class Policy:
     slim_max_mb: Optional[float] = None
     required_distributions: Tuple[str, ...] = ()
     forbidden_distributions: Tuple[str, ...] = ()
+    allowed_distributions: Tuple[str, ...] = ()
 
 
-_POLICY_RULE_KEYS = {"required_distributions", "forbidden_distributions"}
+_POLICY_RULE_KEYS = {
+    "required_distributions",
+    "forbidden_distributions",
+    "allowed_distributions",
+}
 _POLICY_KEYS = {"max_paths", "doctor_strict", "slim_max_mb"}.union(_POLICY_RULE_KEYS)
 _INTEGER_PATTERN = re.compile(
     r"^[+-]?(?:0|[1-9](?:_?\d)*|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*"
@@ -352,6 +357,14 @@ def _validate_policy(values: Dict[str, object]) -> Policy:
         values.get("forbidden_distributions", ()),
         "forbidden_distributions",
     )
+    allowed_distributions = _validate_distribution_rules(
+        values.get("allowed_distributions", ()),
+        "allowed_distributions",
+    )
+    if "allowed_distributions" in values and not allowed_distributions:
+        raise PolicyConfigurationError(
+            "[tool.whypip].allowed_distributions must contain at least one rule when configured."
+        )
 
     return Policy(
         max_paths=max_paths,
@@ -359,6 +372,7 @@ def _validate_policy(values: Dict[str, object]) -> Policy:
         slim_max_mb=slim_max_mb,
         required_distributions=required_distributions,
         forbidden_distributions=forbidden_distributions,
+        allowed_distributions=allowed_distributions,
     )
 
 

@@ -41,6 +41,7 @@ class PolicyReport:
     warnings: Tuple[str, ...]
     marker_warnings: Tuple[str, ...]
     environment: Optional[EnvironmentTarget]
+    allowed_rule_count: int = 0
 
     @property
     def complete(self) -> bool:
@@ -115,6 +116,7 @@ def check_policy(
     for rule_type, rules in (
         ("required", policy.required_distributions),
         ("forbidden", policy.forbidden_distributions),
+        ("allowed", policy.allowed_distributions),
     ):
         parsed_rules.extend(
             (rule_type, raw_rule, _parse_policy_rule(raw_rule, rule_type))
@@ -131,9 +133,10 @@ def check_policy(
             marker_warnings.extend(environment_target.marker_warnings)
     if not parsed_rules:
         warnings.append(
-            "No required_distributions or forbidden_distributions rules are configured."
+            "No required_distributions, forbidden_distributions or allowed_distributions rules are configured."
         )
 
+    active_allowed_rules: Dict[str, List[Tuple[str, RequirementSpec]]] = {}
     for rule_type, raw_rule, requirement in parsed_rules:
         try:
             applies = _rule_applies(requirement, marker_environment)
@@ -150,6 +153,12 @@ def check_policy(
             continue
 
         installed = graph.distributions.get(requirement.canonical_name)
+        if rule_type == "allowed":
+            active_allowed_rules.setdefault(requirement.canonical_name, []).append(
+                (raw_rule, requirement)
+            )
+            continue
+
         if rule_type == "required":
             if installed is None:
                 findings.append(
@@ -219,6 +228,63 @@ def check_policy(
                     )
                 )
 
+    if policy.allowed_distributions:
+        for canonical_name, installed in sorted(graph.distributions.items()):
+            candidates = active_allowed_rules.get(canonical_name, [])
+            if not candidates:
+                findings.append(
+                    PolicyFinding(
+                        code="distribution-not-allowed",
+                        rule_type="allowed",
+                        requirement=installed.name,
+                        canonical_name=canonical_name,
+                        installed_version=installed.version,
+                        specifier="",
+                        message="Installed distribution is not covered by an active allowed_distributions rule.",
+                    )
+                )
+                continue
+
+            matching_rule = False
+            uncertain_rules: List[str] = []
+            for raw_rule, requirement in candidates:
+                if not requirement.specifier:
+                    matching_rule = True
+                    break
+                try:
+                    if _matches_version(requirement.specifier, installed.version):
+                        matching_rule = True
+                        break
+                except InvalidVersion:
+                    uncertain_rules.append(raw_rule)
+
+            if matching_rule:
+                continue
+            if uncertain_rules:
+                warnings.append(
+                    "Cannot evaluate allowed version rules {0!r}: installed version {1!r} for {2!r} is not PEP 440.".format(
+                        uncertain_rules,
+                        installed.version,
+                        canonical_name,
+                    )
+                )
+                continue
+            findings.append(
+                PolicyFinding(
+                    code="allowed-version-mismatch",
+                    rule_type="allowed",
+                    requirement=" OR ".join(raw_rule for raw_rule, _ in candidates),
+                    canonical_name=canonical_name,
+                    installed_version=installed.version,
+                    specifier=" OR ".join(
+                        requirement.specifier
+                        for _, requirement in candidates
+                        if requirement.specifier
+                    ),
+                    message="Installed version does not match any active allowed_distributions rule.",
+                )
+            )
+
     findings.sort(
         key=lambda item: (
             item.rule_type,
@@ -231,6 +297,7 @@ def check_policy(
         distribution_count=len(graph.distributions),
         required_rule_count=len(policy.required_distributions),
         forbidden_rule_count=len(policy.forbidden_distributions),
+        allowed_rule_count=len(policy.allowed_distributions),
         skipped_rule_count=skipped_rule_count,
         findings=tuple(findings),
         warnings=tuple(sorted(set(warnings))),
@@ -251,6 +318,7 @@ def policy_report_data(report: PolicyReport) -> Dict[str, object]:
             "distribution_count": report.distribution_count,
             "required_rule_count": report.required_rule_count,
             "forbidden_rule_count": report.forbidden_rule_count,
+            "allowed_rule_count": report.allowed_rule_count,
             "skipped_rule_count": report.skipped_rule_count,
             "finding_count": len(report.findings),
             "warning_count": len(report.warnings),
@@ -279,9 +347,10 @@ def render_policy_report(report: PolicyReport) -> str:
     lines = [
         "whypip dependency policy",
         "Distributions inspected: {0}".format(report.distribution_count),
-        "Rules: required={0}, forbidden={1}, skipped={2}".format(
+        "Rules: required={0}, forbidden={1}, allowed={2}, skipped={3}".format(
             report.required_rule_count,
             report.forbidden_rule_count,
+            report.allowed_rule_count,
             report.skipped_rule_count,
         ),
         "Findings: {0} | warnings: {1} | marker warnings: {2}".format(
