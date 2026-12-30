@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ast
 import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Tuple
 
 
 class PolicyConfigurationError(ValueError):
@@ -16,9 +17,12 @@ class Policy:
     max_paths: int = 256
     doctor_strict: bool = False
     slim_max_mb: Optional[float] = None
+    required_distributions: Tuple[str, ...] = ()
+    forbidden_distributions: Tuple[str, ...] = ()
 
 
-_POLICY_KEYS = {"max_paths", "doctor_strict", "slim_max_mb"}
+_POLICY_RULE_KEYS = {"required_distributions", "forbidden_distributions"}
+_POLICY_KEYS = {"max_paths", "doctor_strict", "slim_max_mb"}.union(_POLICY_RULE_KEYS)
 _INTEGER_PATTERN = re.compile(
     r"^[+-]?(?:0|[1-9](?:_?\d)*|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*"
     r"|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*)$"
@@ -72,12 +76,139 @@ def _parse_scalar(raw_value: str, key: str) -> object:
     )
 
 
+def _parse_string_array(raw_value: str, key: str) -> Tuple[str, ...]:
+    value = raw_value.strip()
+    if not value.startswith("[") or not value.endswith("]"):
+        raise PolicyConfigurationError(
+            "[tool.whypip].{0} must be a TOML array of strings.".format(key)
+        )
+
+    source = value[1:-1]
+    index = 0
+    result: List[str] = []
+    expect_value = True
+    while index < len(source):
+        while index < len(source) and source[index].isspace():
+            index += 1
+        if index >= len(source):
+            break
+        if source[index] == ",":
+            if expect_value:
+                raise PolicyConfigurationError(
+                    "[tool.whypip].{0} contains an empty array item.".format(key)
+                )
+            expect_value = True
+            index += 1
+            continue
+        if not expect_value:
+            raise PolicyConfigurationError(
+                "[tool.whypip].{0} array items must be comma-separated.".format(key)
+            )
+
+        quote = source[index]
+        if quote not in ("'", '"'):
+            raise PolicyConfigurationError(
+                "[tool.whypip].{0} must contain only quoted strings.".format(key)
+            )
+        start = index
+        index += 1
+        while index < len(source):
+            character = source[index]
+            if quote == '"' and character == "\\":
+                index += 1
+                if index >= len(source):
+                    break
+                escape = source[index]
+                if escape in ("b", "t", "n", "f", "r", "\\", '"'):
+                    index += 1
+                    continue
+                if escape in ("u", "U"):
+                    digits = 4 if escape == "u" else 8
+                    sequence = source[index + 1 : index + 1 + digits]
+                    if len(sequence) != digits or any(
+                        item not in "0123456789abcdefABCDEF" for item in sequence
+                    ):
+                        raise PolicyConfigurationError(
+                            "[tool.whypip].{0} contains an invalid Unicode escape.".format(key)
+                        )
+                    index += digits + 1
+                    continue
+                raise PolicyConfigurationError(
+                    "[tool.whypip].{0} contains an unsupported TOML string escape.".format(
+                        key
+                    )
+                )
+            if character == quote:
+                index += 1
+                break
+            if character in "\r\n":
+                raise PolicyConfigurationError(
+                    "[tool.whypip].{0} strings must not contain literal newlines.".format(
+                        key
+                    )
+                )
+            index += 1
+        else:
+            raise PolicyConfigurationError(
+                "[tool.whypip].{0} contains an unterminated string.".format(key)
+            )
+
+        raw_string = source[start:index]
+        if quote == "'":
+            item = raw_string[1:-1]
+        else:
+            try:
+                item = ast.literal_eval(raw_string)
+            except (SyntaxError, ValueError) as error:
+                raise PolicyConfigurationError(
+                    "[tool.whypip].{0} contains an invalid TOML basic string.".format(
+                        key
+                    )
+                ) from error
+        if not item.strip():
+            raise PolicyConfigurationError(
+                "[tool.whypip].{0} must contain only non-empty strings.".format(key)
+            )
+        result.append(item.strip())
+        expect_value = False
+
+    return tuple(result)
+
+
+def _array_balance(value: str) -> int:
+    quote: Optional[str] = None
+    escaped = False
+    depth = 0
+    for character in value:
+        if escaped:
+            escaped = False
+            continue
+        if character == "\\" and quote == '"':
+            escaped = True
+            continue
+        if character in ("'", '"'):
+            if quote is None:
+                quote = character
+            elif quote == character:
+                quote = None
+            continue
+        if quote is None:
+            if character == "[":
+                depth += 1
+            elif character == "]":
+                depth -= 1
+    return depth
+
 def _parse_tool_whypip_fallback(source: str) -> Dict[str, object]:
     section = ""
     values: Dict[str, object] = {}
     found = False
-    for line_number, raw_line in enumerate(source.splitlines(), 1):
-        line = _strip_comment(raw_line).strip()
+    source_lines = source.splitlines()
+    line_index = 0
+    while line_index < len(source_lines):
+        line_number = line_index + 1
+        line = _strip_comment(source_lines[line_index]).strip()
+        line_index += 1
         if not line:
             continue
         if line.startswith("["):
@@ -122,16 +253,79 @@ def _parse_tool_whypip_fallback(source: str) -> Dict[str, object]:
             raise PolicyConfigurationError(
                 "Duplicate [tool.whypip] key {0!r}.".format(key)
             )
-        values[key] = _parse_scalar(raw_value, key)
+        if key in _POLICY_RULE_KEYS:
+            array_value = raw_value.strip()
+            while _array_balance(array_value) > 0 and line_index < len(source_lines):
+                next_line = _strip_comment(source_lines[line_index]).strip()
+                line_index += 1
+                array_value += "\n" + next_line
+            if _array_balance(array_value) != 0:
+                raise PolicyConfigurationError(
+                    "Unterminated array for [tool.whypip].{0}.".format(key)
+                )
+            values[key] = _parse_string_array(array_value, key)
+        else:
+            values[key] = _parse_scalar(raw_value, key)
     if not found:
         return {}
     return values
 
 
 def _parse_tool_whypip(source: str) -> Dict[str, object]:
-    """Parse the supported scalar subset without requiring a TOML runtime module."""
+    """Parse supported scalar values and string arrays without a TOML runtime module."""
     return _parse_tool_whypip_fallback(source)
 
+
+
+def _validate_distribution_rules(values: object, key: str) -> Tuple[str, ...]:
+    if not isinstance(values, tuple) or any(
+        not isinstance(item, str) for item in values
+    ):
+        raise PolicyConfigurationError(
+            "[tool.whypip].{0} must be an array of strings.".format(key)
+        )
+    from whypip.graph import GraphBuildError, parse_requirement
+    from whypip.markers import marker_references_extra, parse_marker
+
+    validated: List[str] = []
+    for index, raw_rule in enumerate(values):
+        try:
+            requirement = parse_requirement(raw_rule)
+        except (GraphBuildError, TypeError, ValueError) as error:
+            raise PolicyConfigurationError(
+                "[tool.whypip].{0}[{1}] is not a valid requirement: {2}".format(
+                    key, index, error
+                )
+            ) from error
+        if requirement.extras:
+            raise PolicyConfigurationError(
+                "[tool.whypip].{0}[{1}] must target a distribution, not package extras.".format(
+                    key, index
+                )
+            )
+        if requirement.url is not None:
+            raise PolicyConfigurationError(
+                "[tool.whypip].{0}[{1}] must not use a direct URL.".format(
+                    key, index
+                )
+            )
+        if requirement.marker is not None:
+            try:
+                expression = parse_marker(requirement.marker)
+            except ValueError as error:
+                raise PolicyConfigurationError(
+                    "[tool.whypip].{0}[{1}] has an invalid environment marker: {2}".format(
+                        key, index, error
+                    )
+                ) from error
+            if marker_references_extra(expression):
+                raise PolicyConfigurationError(
+                    "[tool.whypip].{0}[{1}] may not reference the 'extra' marker because selected extras are unknown.".format(
+                        key, index
+                    )
+                )
+        validated.append(raw_rule)
+    return tuple(validated)
 
 def _validate_policy(values: Dict[str, object]) -> Policy:
     max_paths = values.get("max_paths", 256)
@@ -150,10 +344,21 @@ def _validate_policy(values: Dict[str, object]) -> Policy:
             raise PolicyConfigurationError("[tool.whypip].slim_max_mb must be a finite non-negative number.")
         slim_max_mb = float(slim_max_mb)
 
+    required_distributions = _validate_distribution_rules(
+        values.get("required_distributions", ()),
+        "required_distributions",
+    )
+    forbidden_distributions = _validate_distribution_rules(
+        values.get("forbidden_distributions", ()),
+        "forbidden_distributions",
+    )
+
     return Policy(
         max_paths=max_paths,
         doctor_strict=doctor_strict,
         slim_max_mb=slim_max_mb,
+        required_distributions=required_distributions,
+        forbidden_distributions=forbidden_distributions,
     )
 
 

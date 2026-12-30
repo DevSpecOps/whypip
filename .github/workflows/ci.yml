@@ -110,7 +110,7 @@ jobs:
               for expected in (
                   "whypip/__init__.py", "whypip/__main__.py", "whypip/cli.py",
                   "whypip/graph.py", "whypip/markers.py", "whypip/render.py",
-                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py", "whypip/graph_diff.py",
+                  "whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py", "whypip/graph_diff.py", "whypip/policy_check.py",
               ):
                   assert expected in names, expected
               print("Verified wheel:", wheel)
@@ -142,6 +142,34 @@ jobs:
           .wheel-test/bin/whypip doctor --venv "$VENV_ROOT" --json > foreign-doctor.json
           .wheel-test/bin/whypip slim --venv "$VENV_ROOT" --json > foreign-slim.json
           python -c "import json; e=json.load(open('foreign-venv.json', encoding='utf-8')); d=json.load(open('foreign-doctor.json', encoding='utf-8')); s=json.load(open('foreign-slim.json', encoding='utf-8')); assert e['environment']['kind']=='venv' and not e['environment']['activated'] and not e['environment']['target_packages_imported']; assert d['environment']['root']==e['environment']['root']; assert s['environment']['root']==e['environment']['root']; print('Foreign venv metadata-only wheel smoke checks passed')"
+          POLICY_PASS="$SMOKE_ROOT/policy-pass.toml"
+          cat > "$POLICY_PASS" <<'TOML'
+          [tool.whypip]
+          required_distributions = ["whypip>=1.5.0,<2"]
+          forbidden_distributions = ["whypip-clean-wheel-never-installed"]
+          TOML
+          .wheel-test/bin/whypip policy check --config "$POLICY_PASS" --json > policy-pass.json
+          python -c "import json; d=json.load(open('policy-pass.json', encoding='utf-8')); assert d['schema_version']=='whypip.policy.v1' and d['summary']['passed'] and not d['findings']; print('Dependency policy clean-wheel smoke check passed')"
+          POLICY_FAIL="$SMOKE_ROOT/policy-fail.toml"
+          cat > "$POLICY_FAIL" <<'TOML'
+          [tool.whypip]
+          required_distributions = ["whypip>=99"]
+          forbidden_distributions = ["whypip"]
+          TOML
+          set +e
+          .wheel-test/bin/whypip policy check --config "$POLICY_FAIL" --json > policy-fail.json
+          POLICY_STATUS=$?
+          set -e
+          test "$POLICY_STATUS" -eq 1
+          python -c "import json; d=json.load(open('policy-fail.json', encoding='utf-8')); assert d['schema_version']=='whypip.policy.v1' and d['summary']['finding_count']==2 and not d['summary']['passed']; print('Dependency policy fail/exit-code smoke check passed')"
+          POLICY_EMPTY="$SMOKE_ROOT/policy-empty.toml"
+          printf '%s\n' '[tool.whypip]' > "$POLICY_EMPTY"
+          set +e
+          .wheel-test/bin/whypip policy check --config "$POLICY_EMPTY" --json > policy-empty.json
+          POLICY_EMPTY_STATUS=$?
+          set -e
+          test "$POLICY_EMPTY_STATUS" -eq 1
+          python -c "import json; d=json.load(open('policy-empty.json', encoding='utf-8')); assert d['schema_version']=='whypip.policy.v1' and not d['summary']['passed'] and not d['summary']['complete']; print('Dependency policy empty-policy fail-closed smoke check passed')"
           LEFT_VENV="$SMOKE_ROOT/compare-left"
           RIGHT_VENV="$SMOKE_ROOT/compare-right"
           python -m venv --without-pip "$LEFT_VENV"

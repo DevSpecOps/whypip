@@ -80,9 +80,13 @@ The dependency declaration reader supports string arrays for project.dependencie
 
 ## Public API and policy configuration
 
-The supported programmatic entry points are exported from the `whypip` package: `inspect_graph`, `inspect_doctor`, `inspect_slim`, and `inspect_venv`. They accept explicit distribution snapshots and marker-environment overrides where applicable. Inspection functions are read-only and do not uninstall or modify packages.
+The supported programmatic entry points are exported from the `whypip` package: `inspect_graph`, `inspect_doctor`, `inspect_slim`, `inspect_venv` and `check_policy`. They accept explicit distribution snapshots and marker-environment overrides where applicable. Inspection functions are read-only and do not uninstall or modify packages.
 
-The `[tool.whypip]` configuration supports `max_paths`, `doctor_strict`, and `slim_max_mb`. Explicit CLI options take precedence. Configuration parsing is intentionally limited to these scalar values and uses the standard library, preserving Python 3.9 compatibility without a TOML runtime dependency.
+The `[tool.whypip]` configuration supports `max_paths`, `doctor_strict`, `slim_max_mb`, `required_distributions`, and `forbidden_distributions`. The rule arrays contain PEP 508 requirement strings; version specifiers use the project's PEP 440 implementation and markers use the existing PEP 508 evaluator. Direct URL rules, package extras, and `extra` marker references are rejected because installed metadata cannot prove which extras were selected.
+
+`whypip policy check` evaluates the rules against the current environment, while `--venv` inspects a foreign environment using metadata only. `--config` selects an explicit policy file. The `whypip.policy.v1` report separates rule findings, inspection warnings and marker warnings. Exit status `1` is returned for rule violations, an empty/unconfigured policy, or incomplete evaluation; status `2` indicates an invalid configuration or inspection failure. An empty policy never reports PASS. The operation is read-only and never installs or removes packages.
+
+The policy reader supports scalar values and one-dimensional string arrays using the standard library, preserving Python 3.9 compatibility without a TOML runtime dependency. Its supported TOML subset is deliberately explicit; unknown keys and unsupported values fail rather than being ignored.
 
 ## Foreign virtual-environment boundary
 

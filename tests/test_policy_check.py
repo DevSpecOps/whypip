@@ -1,0 +1,441 @@
+import json
+from email.message import Message
+from pathlib import Path
+
+import pytest
+
+from whypip import check_policy
+from whypip.cli import main
+from whypip.graph import build_graph
+from whypip.policy import (
+    Policy,
+    PolicyConfigurationError,
+    _parse_string_array,
+    load_policy,
+)
+from whypip.policy_check import policy_report_data
+
+
+class FakeDistribution:
+    def __init__(self, name, version="1.0", requires=()):
+        self.metadata = Message()
+        self.metadata["Name"] = name
+        self.version = version
+        self.requires = list(requires)
+
+
+def _graph(*distributions):
+    return build_graph(distributions)
+
+
+def _write_policy(path: Path, body: str) -> Path:
+    path.write_text("[tool.whypip]\n" + body, encoding="utf-8")
+    return path
+
+
+def test_policy_parses_required_and_forbidden_requirement_arrays(tmp_path):
+    _write_policy(
+        tmp_path / "pyproject.toml",
+        'required_distributions = ["requests>=2.31,<3", "idna>=3.6"]\n'
+        'forbidden_distributions = ["pycrypto", "urllib3<1.26"]\n',
+    )
+
+    policy = load_policy(tmp_path)
+
+    assert policy.required_distributions == ("requests>=2.31,<3", "idna>=3.6")
+    assert policy.forbidden_distributions == ("pycrypto", "urllib3<1.26")
+
+
+def test_policy_toml_strings_follow_literal_and_basic_escape_rules():
+    assert _parse_string_array(r"['literal\\n']", "required_distributions") == (
+        r"literal\\n",
+    )
+    assert _parse_string_array(r'["caf\u00e9"]', "required_distributions") == (
+        "café",
+    )
+    assert _parse_string_array(r'["quote: \"ok\""]', "required_distributions") == (
+        'quote: "ok"',
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "[,]",
+        '["one" "two"]',
+        '["one",,]',
+        "[1]",
+        r'["python-only\x41"]',
+        '["unterminated]',
+    ],
+)
+def test_policy_toml_array_parser_rejects_malformed_or_non_toml_values(value):
+    with pytest.raises(PolicyConfigurationError):
+        _parse_string_array(value, "required_distributions")
+
+
+def test_policy_parses_multiline_arrays_and_comments(tmp_path):
+    _write_policy(
+        tmp_path / "pyproject.toml",
+        'required_distributions = [\n'
+        '  "requests>=2.31,<3", # current requests\n'
+        "  'idna>=3.6',\n"
+        "]\n"
+        'forbidden_distributions = [ "pycrypto" ] # legacy package\n',
+    )
+
+    policy = load_policy(tmp_path)
+
+    assert policy.required_distributions == ("requests>=2.31,<3", "idna>=3.6")
+    assert policy.forbidden_distributions == ("pycrypto",)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'required_distributions = "requests>=2"\n',
+        'required_distributions = [1, "requests>=2"]\n',
+        'required_distributions = ["", "requests>=2"]\n',
+        'required_distributions = [["requests>=2"]]\n',
+        'required_distributions = ["requests[security]>=2"]\n',
+        'required_distributions = ["requests @ https://example.invalid/request.whl"]\n',
+        'required_distributions = ["requests; extra == \\"test\\""]\n',
+        'required_distributions = ["requests>>2"]\n',
+    ],
+)
+def test_policy_rejects_invalid_distribution_rules(tmp_path, body):
+    config = tmp_path / "pyproject.toml"
+    config.write_text("[tool.whypip]\n" + body, encoding="utf-8")
+
+    with pytest.raises(PolicyConfigurationError):
+        load_policy(tmp_path)
+
+
+def test_public_policy_api_rejects_extra_marker_rules():
+    graph = _graph(FakeDistribution("requests", "2.31.0"))
+
+    with pytest.raises(PolicyConfigurationError, match="extra.*marker"):
+        check_policy(
+            Policy(
+                required_distributions=("requests; extra == 'security'",)
+            ),
+            graph,
+        )
+
+
+def test_required_policy_rules_check_presence_and_pep440_versions():
+    graph = _graph(
+        FakeDistribution("requests", "2.31.0"),
+        FakeDistribution("idna", "3.7"),
+    )
+    policy = Policy(
+        required_distributions=(
+            "requests>=2.31,<3",
+            "idna>=3.6",
+            "missing-package>=1",
+        )
+    )
+
+    report = check_policy(policy, graph)
+
+    assert report.distribution_count == 2
+    assert report.required_rule_count == 3
+    assert report.forbidden_rule_count == 0
+    assert [item.code for item in report.findings] == ["required-missing"]
+    assert report.findings[0].canonical_name == "missing-package"
+    assert report.passed is False
+    assert report.complete is True
+
+
+def test_required_policy_rule_reports_version_mismatch():
+    graph = _graph(FakeDistribution("requests", "2.29.0"))
+
+    report = check_policy(
+        Policy(required_distributions=("requests>=2.31,<3",)),
+        graph,
+    )
+
+    assert len(report.findings) == 1
+    assert report.findings[0].code == "required-version-mismatch"
+    assert report.findings[0].installed_version == "2.29.0"
+
+
+def test_forbidden_policy_rules_support_any_version_and_specifiers():
+    graph = _graph(
+        FakeDistribution("pycrypto", "2.6.1"),
+        FakeDistribution("urllib3", "1.25.11"),
+        FakeDistribution("requests", "2.31.0"),
+    )
+    policy = Policy(
+        forbidden_distributions=("pycrypto", "urllib3<1.26", "requests<2"),
+    )
+
+    report = check_policy(policy, graph)
+
+    assert [item.canonical_name for item in report.findings] == [
+        "pycrypto",
+        "urllib3",
+    ]
+    assert all(item.code == "forbidden-installed" for item in report.findings)
+    assert not report.warnings
+    assert not report.passed
+
+
+def test_forbidden_specifier_does_not_reject_non_matching_installed_version():
+    graph = _graph(FakeDistribution("urllib3", "2.2.0"))
+
+    report = check_policy(
+        Policy(forbidden_distributions=("urllib3<2",)),
+        graph,
+    )
+
+    assert report.findings == ()
+    assert report.passed is True
+
+
+def test_environment_markers_skip_inactive_policy_rules():
+    graph = _graph(FakeDistribution("old-runtime", "1.0"))
+    policy = Policy(
+        required_distributions=(
+            "missing-modern; python_version >= '3.10'",
+            "old-runtime; python_version < '3.10'",
+        ),
+        forbidden_distributions=("old-runtime; python_version >= '3.10'",),
+    )
+
+    report = check_policy(
+        policy,
+        graph,
+        environment={"python_version": "3.9"},
+    )
+
+    assert report.findings == ()
+    assert report.skipped_rule_count == 2
+    assert report.passed is True
+
+
+def test_pep440_arbitrary_equality_supports_non_version_strings():
+    graph = _graph(FakeDistribution("legacy-package", "custom-build"))
+
+    matching = check_policy(
+        Policy(required_distributions=("legacy-package===custom-build",)),
+        graph,
+    )
+    non_matching = check_policy(
+        Policy(forbidden_distributions=("legacy-package===other-build",)),
+        graph,
+    )
+
+    assert matching.passed is True
+    assert non_matching.passed is True
+    assert matching.warnings == ()
+    assert non_matching.warnings == ()
+
+
+def test_non_pep440_installed_version_makes_constrained_policy_incomplete():
+    graph = _graph(FakeDistribution("legacy-package", "custom-build"))
+
+    report = check_policy(
+        Policy(
+            required_distributions=("legacy-package>=1",),
+            forbidden_distributions=("legacy-package<2",),
+        ),
+        graph,
+    )
+
+    assert report.findings == ()
+    assert len(report.warnings) == 2
+    assert report.complete is False
+    assert report.passed is False
+
+
+def test_empty_policy_fails_closed_instead_of_reporting_a_vacuous_pass():
+    report = check_policy(Policy(), _graph(FakeDistribution("requests", "2.31.0")))
+
+    assert report.passed is False
+    assert report.complete is False
+    assert report.findings == ()
+    assert report.warnings == (
+        "No required_distributions or forbidden_distributions rules are configured.",
+    )
+
+
+def test_policy_uses_foreign_environment_marker_values_by_default():
+    from types import SimpleNamespace
+
+    graph = _graph(FakeDistribution("old-runtime", "1.0"))
+    target = SimpleNamespace(
+        warnings=(),
+        marker_warnings=(),
+        marker_environment={"python_version": "3.9"},
+    )
+
+    report = check_policy(
+        Policy(
+            required_distributions=(
+                "old-runtime; python_version < '3.10'",
+                "missing-modern; python_version >= '3.10'",
+            )
+        ),
+        graph,
+        environment_target=target,
+    )
+
+    assert report.skipped_rule_count == 1
+    assert len(report.findings) == 0
+    assert report.passed is True
+
+
+def test_foreign_marker_warnings_only_gate_rules_that_use_environment_markers():
+    from types import SimpleNamespace
+
+    graph = _graph(FakeDistribution("pip", "26.0"))
+
+    unconditioned = check_policy(
+        Policy(required_distributions=("pip",)),
+        graph,
+        environment_target=SimpleNamespace(
+            warnings=(),
+            marker_warnings=("target implementation is unknown",),
+            marker_environment={},
+        ),
+    )
+    conditioned = check_policy(
+        Policy(required_distributions=("pip; python_version >= '3.9'",)),
+        graph,
+        environment={"python_version": "3.11"},
+        environment_target=SimpleNamespace(
+            warnings=(),
+            marker_warnings=("target implementation is unknown",),
+            marker_environment={},
+        ),
+    )
+    incomplete_inventory = check_policy(
+        Policy(required_distributions=("pip",)),
+        graph,
+        environment_target=SimpleNamespace(
+            warnings=("an executable .pth line was excluded",),
+            marker_warnings=(),
+            marker_environment={},
+        ),
+    )
+
+    assert unconditioned.passed is True
+    assert unconditioned.marker_warnings == ()
+    assert conditioned.passed is False
+    assert conditioned.marker_warnings == ("target implementation is unknown",)
+    assert incomplete_inventory.passed is False
+    assert incomplete_inventory.warnings == (
+        "an executable .pth line was excluded",
+    )
+
+
+def test_policy_report_json_is_deterministic_and_versioned():
+    graph = _graph(FakeDistribution("legacy-package", "1.0"))
+    policy = Policy(
+        required_distributions=("requests>=2",),
+        forbidden_distributions=("legacy-package",),
+    )
+
+    first = policy_report_data(check_policy(policy, graph))
+    second = policy_report_data(check_policy(policy, graph))
+
+    assert first == second
+    assert first["schema_version"] == "whypip.policy.v1"
+    assert first["summary"]["finding_count"] == 2
+    assert first["summary"]["passed"] is False
+
+
+def test_policy_cli_json_failure_and_text_success(tmp_path, monkeypatch, capsys):
+    graph = _graph(FakeDistribution("requests", "2.31.0"))
+    monkeypatch.setattr("whypip.cli.build_graph", lambda: graph)
+
+    failing_config = _write_policy(
+        tmp_path / "failing.toml",
+        'required_distributions = ["requests>=2.31,<3", "idna>=3"]\n'
+        'forbidden_distributions = ["requests<3"]\n',
+    )
+    assert main(["policy", "check", "--config", str(failing_config), "--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schema_version"] == "whypip.policy.v1"
+    assert payload["summary"]["finding_count"] == 2
+    assert payload["findings"][0]["code"] in {
+        "forbidden-installed",
+        "required-missing",
+    }
+
+    passing_config = _write_policy(
+        tmp_path / "passing.toml",
+        'required_distributions = ["requests>=2.31,<3"]\n'
+        'forbidden_distributions = ["pycrypto"]\n',
+    )
+    assert main(["policy", "check", "--config", str(passing_config)]) == 0
+    output = capsys.readouterr().out
+    assert "Policy result: PASS" in output
+
+
+def test_policy_cli_empty_config_fails_closed(tmp_path, monkeypatch, capsys):
+    graph = _graph(FakeDistribution("requests", "2.31.0"))
+    monkeypatch.setattr("whypip.cli.build_graph", lambda: graph)
+    config = _write_policy(tmp_path / "empty.toml", "")
+
+    assert main(
+        ["policy", "check", "--config", str(config), "--json"]
+    ) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["passed"] is False
+    assert payload["summary"]["complete"] is False
+    assert payload["summary"]["finding_count"] == 0
+    assert "No required_distributions or forbidden_distributions rules are configured." in payload["warnings"]
+
+
+def test_policy_cli_reports_missing_config_as_inspection_error(tmp_path, capsys):
+    assert main(
+        [
+            "policy",
+            "check",
+            "--config",
+            str(tmp_path / "missing.toml"),
+        ]
+    ) == 2
+    assert "policy inspection failed" in capsys.readouterr().err
+
+
+def test_policy_cli_uses_foreign_venv_metadata_only(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "foreign"
+    site_packages = root / "lib" / "python3.11" / "site-packages"
+    site_packages.mkdir(parents=True)
+    (root / "pyvenv.cfg").write_text(
+        "version = 3.11.8\nimplementation = CPython\n"
+        "include-system-site-packages = false\n",
+        encoding="utf-8",
+    )
+    metadata = site_packages / "requests-2.31.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: requests\nVersion: 2.31.0\n",
+        encoding="utf-8",
+    )
+    (metadata / "RECORD").write_text("", encoding="utf-8")
+    config = _write_policy(
+        tmp_path / "foreign-policy.toml",
+        'required_distributions = ["requests>=2.31,<3"]\n'
+        'forbidden_distributions = ["pycrypto"]\n',
+    )
+
+    assert main(
+        [
+            "policy",
+            "check",
+            "--venv",
+            str(root),
+            "--config",
+            str(config),
+            "--json",
+        ]
+    ) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["passed"] is True
+    assert payload["environment"]["activated"] is False
+    assert payload["environment"]["target_packages_imported"] is False
+    assert payload["environment"]["root"] == str(root.resolve())

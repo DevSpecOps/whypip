@@ -57,13 +57,13 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "1.4.0"
+    assert metadata.get("Version") == "1.5.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
-    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py", "whypip/graph_diff.py"):
+    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py", "whypip/graph_diff.py", "whypip/policy_check.py"):
         assert expected in names, expected
-    print("Wheel contains doctor, versions, slim, ast_sync, environment, policy, API, comparison and graph-diff modules; runtime dependencies: []")
+    print("Wheel contains doctor, versions, slim, ast_sync, environment, policy, API, comparison, graph-diff and policy-check modules; runtime dependencies: []")
 PY
 
 printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
@@ -148,20 +148,50 @@ PY
   python -c 'from pathlib import Path; import sys; t=Path(sys.argv[1]).read_text(encoding="utf-8"); assert "whypip==" in t and chr(27) + "[" not in t; print("Clean-wheel expanded optional tree smoke check passed")' "$TMP_ROOT/graph-tree-optional.txt"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format json --include-optional > "$TMP_ROOT/graph-optional.json"
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.graph.v1" and d["found"]; print("Clean-wheel full JSON is independent of optional tree flag")' "$TMP_ROOT/graph-optional.json"
+  POLICY_PASS="$TMP_ROOT/policy-pass.toml"
+  cat > "$POLICY_PASS" <<'TOML'
+[tool.whypip]
+required_distributions = ["whypip>=1.5.0,<2"]
+forbidden_distributions = ["whypip-wheel-never-installed"]
+TOML
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$POLICY_PASS" --json > "$TMP_ROOT/policy-pass.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.policy.v1" and d["summary"]["passed"] and not d["findings"]; print("Clean-wheel dependency policy pass smoke check passed")' "$TMP_ROOT/policy-pass.json"
+  POLICY_FAIL="$TMP_ROOT/policy-fail.toml"
+  cat > "$POLICY_FAIL" <<'TOML'
+[tool.whypip]
+required_distributions = ["whypip>=99"]
+forbidden_distributions = ["whypip"]
+TOML
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$POLICY_FAIL" --json > "$TMP_ROOT/policy-fail.json"
+  POLICY_STATUS=$?
+  set -e
+  test "$POLICY_STATUS" -eq 1
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.policy.v1" and d["summary"]["finding_count"] == 2 and not d["summary"]["passed"]; print("Clean-wheel policy failure and exit-code smoke check passed")' "$TMP_ROOT/policy-fail.json"
+  POLICY_EMPTY="$TMP_ROOT/policy-empty.toml"
+  printf '[tool.whypip]\n' > "$POLICY_EMPTY"
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$POLICY_EMPTY" --json > "$TMP_ROOT/policy-empty.json"
+  POLICY_EMPTY_STATUS=$?
+  set -e
+  test "$POLICY_EMPTY_STATUS" -eq 1
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.policy.v1" and not d["summary"]["passed"] and not d["summary"]["complete"]; print("Clean-wheel empty policy fails-closed smoke check passed")' "$TMP_ROOT/policy-empty.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format dot > "$TMP_ROOT/graph.dot"
   python -c 'from pathlib import Path; import sys; d=Path(sys.argv[1]).read_text(encoding="utf-8"); assert d.startswith("digraph whypip {") and d.endswith("}" + chr(10)); print("Clean-wheel Graphviz DOT smoke check passed")' "$TMP_ROOT/graph.dot"
   "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'
 from pathlib import Path
 import sys
-from whypip import inspect_doctor, inspect_graph, inspect_slim, inspect_venv
+from whypip import Policy, check_policy, inspect_doctor, inspect_graph, inspect_slim, inspect_venv
 
-assert inspect_graph().distributions
+graph = inspect_graph()
+assert graph.distributions
+assert check_policy(Policy(required_distributions=("whypip>=1.5.0,<2",)), graph).passed
 assert inspect_doctor().distribution_count >= 1
 assert inspect_slim().distribution_count >= 1
 snapshot = inspect_venv(sys.argv[1])
 assert snapshot.distributions
 assert snapshot.target.root == Path(sys.argv[1]).resolve()
-print("Stable public API and foreign-venv string-path smoke checks passed")
+print("Stable public API, dependency policy and foreign-venv string-path smoke checks passed")
 PY
   set +e
   "$TMP_ROOT/wheel-venv/bin/whypip" doctor --json > "$TMP_ROOT/doctor.json"

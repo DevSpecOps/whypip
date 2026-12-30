@@ -14,7 +14,7 @@ whypip explains why a distribution is installed by tracing dependency paths from
 
 ## Status
 
-Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection and visualization, foreign-environment comparison, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, policy configuration, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
+Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection and visualization, foreign-environment comparison, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, dependency policy enforcement, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
 
 ## CI and release validation
 
@@ -81,6 +81,11 @@ The development sync command creates .venv when absent, installs whypip as an ed
     whypip graph --root fastapi --format dot > dependencies.dot
     whypip graph --format json
     whypip graph --venv /path/to/.venv --root fastapi
+
+    # Check dependency policy against the current environment
+    whypip policy check
+    whypip policy check --json
+    whypip policy check --venv /path/to/.venv --config /path/to/pyproject.toml
 
     # Compare dependency graph structure in two environments
     whypip graph-diff /path/to/.venv-dev /path/to/.venv-prod
@@ -150,6 +155,8 @@ The stable programmatic entry points are exported from the top-level `whypip` pa
 
 ```python
 from whypip import (
+    Policy,
+    check_policy,
     compare_venvs,
     diff_dependency_graphs,
     diff_venv_graphs,
@@ -168,6 +175,13 @@ slim = inspect_slim()
 snapshot = inspect_venv("/path/to/.venv")
 comparison = compare_venvs("/path/to/.venv-dev", "/path/to/.venv-prod")
 graph_diff = diff_venv_graphs("/path/to/.venv-dev", "/path/to/.venv-prod")
+policy_report = check_policy(
+    Policy(
+        required_distributions=("requests>=2.31,<3",),
+        forbidden_distributions=("pycrypto",),
+    ),
+    graph,
+)
 foreign_graph = inspect_graph(
     distributions=snapshot.distributions,
     environment=snapshot.target.marker_environment,
@@ -175,7 +189,7 @@ foreign_graph = inspect_graph(
 in_memory_diff = diff_dependency_graphs(graph, foreign_graph)
 ```
 
-The inspection functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` objects; `compare_venvs` returns `VenvComparison`; and `diff_dependency_graphs` / `diff_venv_graphs` return `DependencyGraphDiff`. Expected exceptions include `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, `EnvironmentComparisonError`, and `DependencyGraphDiffError`. The API is read-only: it never installs, removes, or modifies distributions. JSON schemas remain the CLI interchange contract.
+The inspection functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, `VenvInspection` objects; `compare_venvs` returns `VenvComparison`; `diff_dependency_graphs` / `diff_venv_graphs` return `DependencyGraphDiff`; and `check_policy` returns `PolicyReport`.
 
 ## Policy configuration
 
@@ -186,13 +200,23 @@ whypip reads the optional `[tool.whypip]` table from the current project's `pypr
 max_paths = 128
 doctor_strict = true
 slim_max_mb = 500.0
+required_distributions = [
+  "requests>=2.31,<3",
+  "idna>=3.6",
+]
+forbidden_distributions = [
+  "pycrypto",
+  "urllib3<1.26",
+]
 ```
 
-Supported keys are `max_paths` (positive integer), `doctor_strict` (boolean), and `slim_max_mb` (finite non-negative decimal MB budget). Unknown keys and invalid values fail with a configuration error. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
+Supported settings are `max_paths` (positive integer), `doctor_strict` (boolean), `slim_max_mb` (finite non-negative decimal MB budget), `required_distributions`, and `forbidden_distributions`. The two distribution rules accept arrays of PEP 508 requirement strings, including PEP 440 version constraints and environment markers. Direct URLs and `extra` markers are rejected because selected extras cannot be inferred from installed metadata.
+
+Run `whypip policy check` to evaluate these rules against the current environment, or use `--venv PATH` to inspect another virtual environment without activating it. `--config PATH` selects an alternate project policy file and `--json` emits `whypip.policy.v1`. Exit status `1` means a rule failed, no rules are configured, or evaluation was incomplete; status `2` means configuration or inspection failed. An empty policy never produces a vacuous PASS. The evaluator is read-only and never installs or removes packages. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
 
 ## Foreign virtual environments
 
-The `--venv PATH` option is available for the graph, `doctor`, and `slim` commands. `whypip compare LEFT RIGHT` inspects two virtual environments and reports added, removed, version-changed, and unchanged distributions. The comparison uses canonical package names and PEP 440 version equality; duplicate metadata records are counted rather than silently discarded. whypip reads `pyvenv.cfg`, environment-local `site-packages`, distribution metadata and RECORD entries directly. It does not activate the target, execute its Python interpreter, import target packages, or run executable lines from `.pth` files.
+The `--venv PATH` option is available for graph, `policy check`, `doctor`, and `slim` commands. `whypip compare LEFT RIGHT` inspects two virtual environments and reports added, removed, version-changed, and unchanged distributions. The comparison uses canonical package names and PEP 440 version equality; duplicate metadata records are counted rather than silently discarded. whypip reads `pyvenv.cfg`, environment-local `site-packages`, distribution metadata and RECORD entries directly. It does not activate the target, execute its Python interpreter, import target packages, or run executable lines from `.pth` files.
 
 Path-only `.pth` entries are included only when they resolve inside the selected venv. External paths, symlink escapes, and executable `.pth` lines are excluded and reported as warnings. When `include-system-site-packages = true`, base-interpreter packages are not silently mixed into the report; the target is marked incomplete with a warning. Import-time profiling is not available for a foreign venv because that feature intentionally executes package code.
 
@@ -246,7 +270,8 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v1.1.0 — metadata-only virtual-environment comparison, PEP 440-aware version matching and `whypip.compare.v1` JSON output (published on PyPI).
 - v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (published on PyPI).
 - v1.3.0 — structural dependency-graph comparison, shared-relationship reporting and `whypip.graph-diff.v1` output (published on PyPI).
-- v1.4.0 — compact optional-extra graph summaries, `--include-optional` expansion and separate required/optional missing counts (in development).
+- v1.4.0 — compact optional-extra graph summaries, `--include-optional` expansion and separate required/optional missing counts (published on PyPI).
+- v1.5.0 — required/forbidden dependency policy checks, PEP 440 constraints, PEP 508 markers and `whypip.policy.v1` JSON (in development).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 

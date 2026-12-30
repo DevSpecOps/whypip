@@ -59,9 +59,17 @@
 - Identify added, removed and rewired dependency edges and changed shared-dependency relationships.
 - Keep graph-diff output deterministic and machine-readable.
 
-## v1.4.0 — Optional dependency graph views (in development)
+## v1.4.0 — Optional dependency graph views (released)
 
 - Keep complete optional-edge and missing-optional information in graph JSON and DOT.
 - Compact terminal optional requirements into per-extra summaries by default.
 - Add --include-optional to expand all conditional installed/missing requirements.
 - Separate missing required and missing optional counts in terminal graph statistics.
+
+## v1.5.0 — Dependency policy enforcement (in development)
+
+- Configure required and forbidden distributions in `[tool.whypip]` using PEP 508 requirement strings.
+- Evaluate PEP 440 version constraints and environment markers against current or metadata-only foreign environments.
+- Add deterministic `whypip.policy.v1` JSON and text reports plus non-zero exit status on findings or incomplete evaluation.
+- Fail closed on absent rules, unavailable marker context and non-PEP 440 versions when a constrained rule requires comparison.
+- Keep the runtime dependency set empty and expose the read-only evaluator through the public Python API.
