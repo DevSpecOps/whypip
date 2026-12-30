@@ -8,20 +8,23 @@ whypip supports CPython 3.9–3.13. The release test matrix exercises Linux and 
 
 The v1.0.0 release establishes the compatibility baseline for these top-level functions, result objects, and documented exceptions. The foreign-venv API accepts either a string path or a `pathlib.Path`.
 
+The v1.0.0 compatibility baseline remains the set below. v1.1.0 adds `compare_venvs(left, right)`, which returns `VenvComparison` and raises `EnvironmentComparisonError` when a safe comparison cannot be completed. This additive API and its result contract become part of the compatibility baseline with the v1.1.0 release; they do not alter the v1.0.0 entry points.
+
 The programmatic API exported from `whypip` is:
 
 - `inspect_graph(distributions=None, environment=None)`
 - `inspect_doctor(distributions=None, environment=None)`
 - `inspect_slim(distributions=None, environment=None)`
 - `inspect_venv(path)`
+- `compare_venvs(left, right)` (introduced in v1.1.0; additive to the v1.0.0 baseline)
 
-These functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` data objects. Expected exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, and `EnvironmentResolutionError`. The CLI and API share the same metadata and marker-evaluation implementations. The API never installs, removes, or modifies distributions. Public JSON output includes an explicit schema version and is the supported machine-readable interchange contract. Within a major release, existing schema fields retain their meaning; additive optional metadata may be introduced, but existing fields are not renamed or repurposed.
+The v1.0.0 functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` data objects; `compare_venvs` returns `VenvComparison`. Expected exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, and `EnvironmentComparisonError`. The CLI and API share the same metadata and marker-evaluation implementations. The API never installs, removes, or modifies distributions. Public JSON output includes an explicit schema version and is the supported machine-readable interchange contract. Within a major release, existing schema fields retain their meaning; additive optional metadata may be introduced, but existing fields are not renamed or repurposed.
 
 ## Foreign virtual environments
 
 Foreign venv inspection is metadata-only. whypip reads configuration, distribution metadata, and RECORD entries from venv-local paths without activation, target interpreter execution, or target package imports. Executable .pth lines are never run. Path entries that escape the selected venv are excluded. System site-packages are not silently merged into the report.
 
-The Python version marker values are read from pyvenv.cfg or inferred from the venv's site-packages directory. Platform marker values describe the current host process. Missing target implementation or patch-version details are reported in `marker_warnings`; path/metadata coverage limitations are reported in `warnings`. Where metadata is unavailable or the scan is incomplete, whypip reports a warning instead of silently assuming a complete environment. Strict doctor mode treats both warning classes as failures; slim budget completeness is affected by file/metadata coverage warnings, not marker-only warnings.
+The Python version marker values are read from pyvenv.cfg or inferred from the venv's site-packages directory. Platform marker values describe the current host process. Missing target implementation or patch-version details are reported in `marker_warnings`; path/metadata coverage limitations are reported in `warnings`. Where metadata is unavailable or the scan is incomplete, whypip reports a warning instead of silently assuming a complete environment. Strict doctor mode treats both warning classes as failures; slim budget completeness is affected by file/metadata coverage warnings, not marker-only warnings. Environment comparison exposes metadata coverage and marker warnings separately; its `complete` field tracks metadata coverage, `--strict` fails on either warning class, and `--fail-on-diff` fails closed for differences or incomplete metadata.
 
 ## Compatibility changes
 

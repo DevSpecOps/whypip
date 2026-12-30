@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Optional, Tuple, Union
 
+from whypip.comparison import VenvComparison
+from whypip.comparison import compare_venvs as _compare_venvs
 from whypip.doctor import DoctorDistribution, DoctorReport, run_doctor
 from whypip.environment import (
     EnvironmentTarget,
@@ -52,3 +54,8 @@ def inspect_venv(path: Union[str, Path]) -> VenvInspection:
     target = resolve_venv(path)
     distributions = distributions_for_environment(target)
     return VenvInspection(target=target, distributions=distributions)
+
+
+def compare_venvs(left: Union[str, Path], right: Union[str, Path]) -> VenvComparison:
+    """Compare two foreign virtual environments using metadata only."""
+    return _compare_venvs(left, right)

@@ -4,6 +4,15 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-30
+
+### Added
+
+- Metadata-only `whypip compare LEFT RIGHT` and stable `compare_venvs` API for comparing two foreign virtual environments without activation or target-interpreter execution.
+- `whypip.compare.v1` JSON output with added, removed, version-changed and unchanged distribution groups, duplicate metadata accounting, PEP 440 version equivalence, and explicit coverage/marker warnings.
+- `--fail-on-diff` and `--strict` exit-code controls for environment comparisons.
+- Shared CI and clean-wheel smoke coverage for identical environments, introduced distribution metadata, JSON schema, and comparison exit codes.
+
 ## [1.0.0] — 2026-12-30
 
 ### Added
