@@ -20,6 +20,10 @@ The programmatic API exported from `whypip` is:
 
 The v1.0.0 functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` data objects; `compare_venvs` returns `VenvComparison`. Expected exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, and `EnvironmentComparisonError`. The CLI and API share the same metadata and marker-evaluation implementations. The API never installs, removes, or modifies distributions. Public JSON output includes an explicit schema version and is the supported machine-readable interchange contract. Within a major release, existing schema fields retain their meaning; additive optional metadata may be introduced, but existing fields are not renamed or repurposed.
 
+## Versioned CLI output
+
+The `whypip.graph.v1` schema is introduced in v1.2.0 for `whypip graph --format json`. It represents installed nodes, unconditional active edges, optional extra-conditioned references, missing references, and source strongly-connected root components as separate fields. Ordering is deterministic. The existing `whypip.summary.v1` environment summary is unchanged.
+
 ## Foreign virtual environments
 
 Foreign venv inspection is metadata-only. whypip reads configuration, distribution metadata, and RECORD entries from venv-local paths without activation, target interpreter execution, or target package imports. Executable .pth lines are never run. Path entries that escape the selected venv are excluded. System site-packages are not silently merged into the report.

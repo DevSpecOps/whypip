@@ -57,7 +57,7 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "1.1.0"
+    assert metadata.get("Version") == "1.2.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
@@ -112,6 +112,12 @@ PY
   set -e
   test "$COMPARE_STATUS" -eq 1
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["summary"]["added_count"] == 1; assert d["added"][0]["canonical_name"] == "whypip-wheel-smoke"; print("Clean-wheel comparison diff and exit-code smoke checks passed")' "$TMP_ROOT/compare-diff.json"
+  "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format json > "$TMP_ROOT/graph.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.graph.v1" and d["found"] and any(n["canonical_name"] == "whypip" for n in d["nodes"]); print("Clean-wheel graph JSON smoke check passed")' "$TMP_ROOT/graph.json"
+  "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --no-color > "$TMP_ROOT/graph-tree.txt"
+  python -c 'from pathlib import Path; import sys; t=Path(sys.argv[1]).read_text(encoding="utf-8"); assert "whypip==" in t and chr(27) + "[" not in t; print("Clean-wheel graph tree smoke check passed")' "$TMP_ROOT/graph-tree.txt"
+  "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format dot > "$TMP_ROOT/graph.dot"
+  python -c 'from pathlib import Path; import sys; d=Path(sys.argv[1]).read_text(encoding="utf-8"); assert d.startswith("digraph whypip {") and d.endswith("}" + chr(10)); print("Clean-wheel Graphviz DOT smoke check passed")' "$TMP_ROOT/graph.dot"
   "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'
 from pathlib import Path
 import sys

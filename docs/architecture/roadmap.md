@@ -37,7 +37,7 @@
 - Compatibility audit and documented backwards-compatibility policy.
 - CPython 3.9–3.13 runtime support with no runtime dependencies.
 
-## v1.1.0 — Virtual-environment comparison (in development)
+## v1.1.0 — Virtual-environment comparison (released)
 
 - Compare two foreign virtual environments using installed metadata only.
 - Report added, removed, version-changed and unchanged distribution groups.
@@ -45,7 +45,7 @@
 - Expose compare_venvs and the versioned whypip.compare.v1 JSON schema.
 - Provide --fail-on-diff and --strict for automation.
 
-## v1.2.0 — Dependency graph rendering (planned)
+## v1.2.0 — Dependency graph rendering (in development)
 
 - Build on the existing dependency graph model rather than a tree-only representation.
 - Render readable Unicode trees with optional ANSI color, with plain-text output for logs and NO_COLOR environments.

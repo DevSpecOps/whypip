@@ -23,8 +23,11 @@ from whypip.environment import (
 from whypip.graph import build_graph, canonicalize_name
 from whypip.policy import Policy, load_policy
 from whypip.render import (
+    dependency_graph_data,
     explanation_data,
+    render_dependency_tree,
     render_explanation,
+    render_graphviz,
     render_json,
     render_summary,
     summary_data,
@@ -53,7 +56,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="whypip",
         description="Inspect Python distributions and explain dependency relationships.",
-        epilog="Use doctor, slim, imports or sync --check for project diagnostics.",
+        epilog="Use graph, doctor, slim, imports or sync --check for project diagnostics.",
     )
     parser.add_argument(
         "package",
@@ -177,6 +180,106 @@ def _environment_banner(target: EnvironmentTarget) -> str:
     lines.extend("Warning: {0}".format(item) for item in target.warnings)
     lines.extend("Marker warning: {0}".format(item) for item in target.marker_warnings)
     return "\n".join(lines)
+
+
+def create_graph_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whypip graph",
+        description="Render the installed dependency graph as a terminal tree, JSON or Graphviz DOT.",
+    )
+    parser.add_argument(
+        "--root",
+        help="render the active dependency closure of one installed distribution",
+    )
+    parser.add_argument(
+        "--venv",
+        type=Path,
+        help="inspect a foreign virtual environment without activating it",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("tree", "dot", "json"),
+        default="tree",
+        help="output format (default: tree)",
+    )
+    color_group = parser.add_mutually_exclusive_group()
+    color_group.add_argument(
+        "--color",
+        dest="color",
+        action="store_true",
+        help="force ANSI color in tree output",
+    )
+    color_group.add_argument(
+        "--no-color",
+        dest="color",
+        action="store_false",
+        help="disable ANSI color in tree output",
+    )
+    parser.set_defaults(color=None)
+    parser.add_argument(
+        "--ascii",
+        action="store_true",
+        help="use ASCII tree connectors instead of Unicode characters",
+    )
+    return parser
+
+
+def _graph_main(argv: Sequence[str]) -> int:
+    parser = create_graph_parser()
+    arguments = parser.parse_args(argv)
+    root: Optional[str] = None
+    if arguments.root is not None:
+        try:
+            root = canonicalize_name(arguments.root)
+        except ValueError as error:
+            parser.error(str(error))
+
+    try:
+        _, environment_target, distributions = _load_inspection_context(
+            arguments.venv, None
+        )
+        if environment_target is None:
+            graph = build_graph()
+        else:
+            graph = build_graph(
+                distributions=distributions,
+                environment=environment_target.marker_environment,
+            )
+    except Exception as error:
+        print("whypip: graph inspection failed: {0}".format(error), file=sys.stderr)
+        return 2
+
+    found = root is None or root in graph.distributions
+    if arguments.format == "json":
+        payload = dependency_graph_data(graph, root)
+        payload["found"] = found
+        if environment_target is not None:
+            payload["environment"] = environment_data(environment_target)
+        sys.stdout.write(render_json(payload))
+        return 0 if found else 1
+
+    if not found:
+        print(
+            "Package {0!r} is not installed in this environment.".format(root)
+        )
+        return 1
+
+    if arguments.format == "dot":
+        sys.stdout.write(render_graphviz(graph, root))
+        return 0
+
+    if environment_target is not None:
+        print(_environment_banner(environment_target))
+    print(
+        render_dependency_tree(
+            graph,
+            root=root,
+            color=arguments.color,
+            ascii_only=arguments.ascii,
+        )
+    )
+    return 0
+
 
 def create_compare_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -457,6 +560,8 @@ def _slim_main(argv: Sequence[str]) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     values = list(sys.argv[1:] if argv is None else argv)
+    if values and values[0] == "graph":
+        return _graph_main(values[1:])
     if values and values[0] == "compare":
         return _compare_main(values[1:])
     if values and values[0] == "doctor":
