@@ -1,14 +1,16 @@
 """Zero-runtime-dependency Python dependency and environment inspection."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 from whypip.api import (
     VenvInspection,
+    compare_venvs,
     inspect_doctor,
     inspect_graph,
     inspect_slim,
     inspect_venv,
 )
+from whypip.comparison import EnvironmentComparisonError, VenvComparison
 from whypip.doctor import DoctorInspectionError, DoctorReport
 from whypip.environment import (
     EnvironmentResolutionError,
@@ -43,6 +45,9 @@ __all__ = [
     "evaluate_marker",
     "parse_marker",
     "VenvInspection",
+    "VenvComparison",
+    "EnvironmentComparisonError",
+    "compare_venvs",
     "inspect_graph",
     "inspect_doctor",
     "inspect_slim",

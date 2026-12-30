@@ -12,7 +12,14 @@ import tempfile
 from pathlib import Path
 from typing import Sequence
 
-from whypip import __version__, inspect_doctor, inspect_graph, inspect_slim, inspect_venv
+from whypip import (
+    __version__,
+    compare_venvs,
+    inspect_doctor,
+    inspect_graph,
+    inspect_slim,
+    inspect_venv,
+)
 
 
 def run(
@@ -175,7 +182,57 @@ def main() -> int:
         snapshot = inspect_venv(str(foreign_venv))
         if snapshot.target.root != foreign_venv.resolve():
             raise RuntimeError("Public inspect_venv() resolved an unexpected target.")
-        print("PASS: metadata-only foreign-venv CLI and API")
+
+        left_venv = Path(temporary) / "compare-left"
+        right_venv = Path(temporary) / "compare-right"
+        for target_venv in (left_venv, right_venv):
+            run(
+                [sys.executable, "-m", "venv", "--without-pip", str(target_venv)],
+                label="create comparison virtual environment",
+            )
+
+        baseline = json_command(
+            module_cli,
+            ["compare", str(left_venv), str(right_venv), "--json", "--fail-on-diff"],
+            "whypip.compare.v1",
+        )
+        if baseline["summary"]["has_differences"] or not baseline["summary"]["complete"]:
+            raise RuntimeError("Identical foreign environments did not compare cleanly.")
+
+        right_snapshot = inspect_venv(str(right_venv))
+        if not right_snapshot.target.site_packages:
+            raise RuntimeError("Comparison target has no environment-local site-packages.")
+        added_metadata = (
+            right_snapshot.target.site_packages[0]
+            / "whypip-ci-added-1.0.dist-info"
+        )
+        added_metadata.mkdir()
+        (added_metadata / "METADATA").write_text(
+            "Metadata-Version: 2.1" + chr(10) + "Name: whypip-ci-added" + chr(10) + "Version: 1.0" + chr(10),
+            encoding="utf-8",
+        )
+
+        difference = json_command(
+            module_cli,
+            [
+                "compare",
+                str(left_venv),
+                str(right_venv),
+                "--json",
+                "--fail-on-diff",
+            ],
+            "whypip.compare.v1",
+            allowed_codes=(1,),
+        )
+        if difference["summary"]["added_count"] != 1:
+            raise RuntimeError("Comparison CLI did not report the injected distribution.")
+        if difference["added"][0]["canonical_name"] != "whypip-ci-added":
+            raise RuntimeError("Comparison CLI returned the wrong added distribution.")
+
+        api_comparison = compare_venvs(left_venv, right_venv)
+        if not api_comparison.has_differences or not api_comparison.complete:
+            raise RuntimeError("Public compare_venvs() returned an unexpected result.")
+        print("PASS: metadata-only foreign-venv inspection and comparison CLI/API")
 
     print("PASS: shared GitHub CI test contract")
     return 0

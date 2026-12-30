@@ -71,6 +71,11 @@ The development sync command creates .venv when absent, installs whypip as an ed
     whypip doctor --venv /path/to/.venv --json
     whypip slim --venv /path/to/.venv --json
 
+    # Compare two virtual environments using metadata only
+    whypip compare /path/to/.venv-dev /path/to/.venv-prod
+    whypip compare /path/to/.venv-dev /path/to/.venv-prod --json
+    whypip compare /path/to/.venv-dev /path/to/.venv-prod --fail-on-diff
+
     # Inspect RECORD-based disk footprint and shared files
     whypip slim
     whypip slim requests
@@ -93,7 +98,7 @@ The development sync command creates .venv when absent, installs whypip as an ed
     # Module invocation
     python -m whypip numpy
 
-The graph JSON output uses a versioned schema identifier, stable key ordering and deterministic package/path ordering. `whypip doctor --json` uses the independent `whypip.doctor.v1` schema; `whypip slim --json` uses `whypip.slim.v1`. The reports do not include a wall-clock timestamp.
+The graph JSON output uses a versioned schema identifier, stable key ordering and deterministic package/path ordering. `whypip doctor --json` uses `whypip.doctor.v1`; `whypip slim --json` uses `whypip.slim.v1`; and `whypip compare --json` uses `whypip.compare.v1`. The reports do not include a wall-clock timestamp.
 
 ## Dependency and extras semantics
 
@@ -108,7 +113,13 @@ When an installed requirement explicitly requests a package extra, whypip propag
 The stable programmatic entry points are exported from the top-level `whypip` package:
 
 ```python
-from whypip import inspect_graph, inspect_doctor, inspect_slim, inspect_venv
+from whypip import (
+    compare_venvs,
+    inspect_doctor,
+    inspect_graph,
+    inspect_slim,
+    inspect_venv,
+)
 
 # Inspect the active interpreter (metadata only)
 graph = inspect_graph()
@@ -117,13 +128,14 @@ slim = inspect_slim()
 
 # Inspect another venv without activation or target-package imports
 snapshot = inspect_venv("/path/to/.venv")
+comparison = compare_venvs("/path/to/.venv-dev", "/path/to/.venv-prod")
 foreign_graph = inspect_graph(
     distributions=snapshot.distributions,
     environment=snapshot.target.marker_environment,
 )
 ```
 
-The functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` objects. Expected inspection exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, and `EnvironmentResolutionError`. The API is read-only: it never installs, removes, or modifies distributions. JSON schemas remain the CLI interchange contract.
+The inspection functions return `DependencyGraph`, `DoctorReport`, `SlimReport`, and `VenvInspection` objects; `compare_venvs` returns `VenvComparison`. Expected exceptions are exported as `GraphBuildError`, `DoctorInspectionError`, `SlimInspectionError`, `EnvironmentResolutionError`, and `EnvironmentComparisonError`. The API is read-only: it never installs, removes, or modifies distributions. JSON schemas remain the CLI interchange contract.
 
 ## Policy configuration
 
@@ -140,11 +152,11 @@ Supported keys are `max_paths` (positive integer), `doctor_strict` (boolean), an
 
 ## Foreign virtual environments
 
-The `--venv PATH` option is available for the graph, `doctor`, and `slim` commands. whypip reads `pyvenv.cfg`, environment-local `site-packages`, distribution metadata and RECORD entries directly. It does not activate the target, execute its Python interpreter, import target packages, or run executable lines from `.pth` files.
+The `--venv PATH` option is available for the graph, `doctor`, and `slim` commands. `whypip compare LEFT RIGHT` inspects two virtual environments and reports added, removed, version-changed, and unchanged distributions. The comparison uses canonical package names and PEP 440 version equality; duplicate metadata records are counted rather than silently discarded. whypip reads `pyvenv.cfg`, environment-local `site-packages`, distribution metadata and RECORD entries directly. It does not activate the target, execute its Python interpreter, import target packages, or run executable lines from `.pth` files.
 
 Path-only `.pth` entries are included only when they resolve inside the selected venv. External paths, symlink escapes, and executable `.pth` lines are excluded and reported as warnings. When `include-system-site-packages = true`, base-interpreter packages are not silently mixed into the report; the target is marked incomplete with a warning. Import-time profiling is not available for a foreign venv because that feature intentionally executes package code.
 
-Python-version marker variables are derived from `pyvenv.cfg`; platform markers describe the current host running the inspection. If implementation or patch-version metadata is unavailable, it is listed separately as a marker warning in JSON and text output. The target interpreter is never executed to fill in missing values.
+Python-version marker variables are derived from `pyvenv.cfg`; platform markers describe the current host running the inspection. If implementation or patch-version metadata is unavailable, it is listed separately as a marker warning in JSON and text output. The target interpreter is never executed to fill in missing values. Comparison completeness reflects metadata-coverage warnings; marker warnings are reported separately because marker evaluation does not determine whether installed distribution inventories are equal. `--strict` fails on either warning class, while `--fail-on-diff` fails when distributions differ or metadata coverage is incomplete.
 
 ## Import inventory and dependency synchronization
 
@@ -177,7 +189,7 @@ The transitive reclaimable estimate is deliberately conservative. A package must
 ## Exit codes
 
 - `0`: the requested graph query or environment summary succeeded; `doctor` found no errors (warnings are non-fatal by default).
-- `1`: a requested distribution is not installed, doctor reports errors, strict doctor finds warnings, slim exceeds or cannot complete its budget gate, imports finds source-scan issues, or sync --check finds a mismatch/incomplete analysis.
+- `1`: a requested distribution is not installed, doctor reports errors, strict doctor finds warnings, slim exceeds or cannot complete its budget gate, imports finds source-scan issues, sync --check finds a mismatch/incomplete analysis, or `compare --fail-on-diff` detects differences/incomplete metadata (`compare --strict` also fails on warnings).
 - `2`: invalid CLI input or an environment inspection failure.
 
 ## Runtime contract
@@ -190,7 +202,10 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment (implemented on `main`).
 - v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (implemented on `main`).
 - v0.4.0 — AST import inventory and dependency synchronization (implemented on `main`).
-- v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (release candidate; publication follows mandatory CI).
+- v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (published on PyPI).
+- v1.1.0 — metadata-only virtual-environment comparison, PEP 440-aware version matching and `whypip.compare.v1` JSON output (in development).
+- v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (planned).
+- v1.3.0 — structural dependency-graph comparison and graph-diff reporting (planned).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 

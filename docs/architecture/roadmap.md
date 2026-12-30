@@ -29,10 +29,32 @@
 - Main/development dependency separation and `sync --check`.
 - Explicit reporting of dynamic imports that static analysis cannot resolve.
 
-## v1.0.0 — Stable API and policy (feature complete; release gated)
+## v1.0.0 — Stable API and policy (released)
 
 - Stable public API and versioned JSON schema.
 - `[tool.whypip]` policy configuration.
 - Foreign-venv inspection without activation or importing target packages.
 - Compatibility audit and documented backwards-compatibility policy.
 - CPython 3.9–3.13 runtime support with no runtime dependencies.
+
+## v1.1.0 — Virtual-environment comparison (in development)
+
+- Compare two foreign virtual environments using installed metadata only.
+- Report added, removed, version-changed and unchanged distribution groups.
+- Apply canonical package names and PEP 440 version equality; preserve duplicate metadata counts.
+- Expose compare_venvs and the versioned whypip.compare.v1 JSON schema.
+- Provide --fail-on-diff and --strict for automation.
+
+## v1.2.0 — Dependency graph rendering (planned)
+
+- Build on the existing dependency graph model rather than a tree-only representation.
+- Render readable Unicode trees with optional ANSI color, with plain-text output for logs and NO_COLOR environments.
+- Preserve shared nodes and identify cycles rather than duplicating or hiding dependency relationships.
+- Expose deterministic JSON and Graphviz/DOT renderers from the same graph model.
+- Report conditional/extras edges with their evaluation status instead of presenting uncertain dependencies as definite.
+
+## v1.3.0 — Dependency graph diff (planned)
+
+- Compare graph structure across environments or snapshots.
+- Identify added, removed and rewired dependency edges and changed shared-dependency relationships.
+- Keep graph-diff output deterministic and machine-readable.

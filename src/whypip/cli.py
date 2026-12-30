@@ -8,6 +8,11 @@ from pathlib import Path
 from typing import Any, Optional, Sequence, Tuple, cast
 
 from whypip import __version__, ast_sync
+from whypip.comparison import (
+    compare_venvs,
+    comparison_data,
+    render_comparison,
+)
 from whypip.doctor import DoctorReport, doctor_data, render_doctor, run_doctor
 from whypip.environment import (
     EnvironmentTarget,
@@ -172,6 +177,48 @@ def _environment_banner(target: EnvironmentTarget) -> str:
     lines.extend("Warning: {0}".format(item) for item in target.warnings)
     lines.extend("Marker warning: {0}".format(item) for item in target.marker_warnings)
     return "\n".join(lines)
+
+def create_compare_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whypip compare",
+        description="Compare two foreign virtual environments using metadata only.",
+    )
+    parser.add_argument("left", type=Path, help="left/baseline virtual environment")
+    parser.add_argument("right", type=Path, help="right/target virtual environment")
+    parser.add_argument("--json", action="store_true", help="emit versioned machine-readable JSON")
+    parser.add_argument(
+        "--fail-on-diff",
+        action="store_true",
+        help="return 1 when distributions differ or the comparison is incomplete",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="return 1 when metadata or marker warnings are present",
+    )
+    return parser
+
+
+def _compare_main(argv: Sequence[str]) -> int:
+    parser = create_compare_parser()
+    arguments = parser.parse_args(argv)
+    try:
+        report = compare_venvs(arguments.left, arguments.right)
+    except Exception as error:
+        print("whypip: environment comparison failed: {0}".format(error), file=sys.stderr)
+        return 2
+
+    if arguments.json:
+        sys.stdout.write(render_json(comparison_data(report)))
+    else:
+        print(render_comparison(report))
+
+    if arguments.fail_on_diff and (report.has_differences or not report.complete):
+        return 1
+    if arguments.strict and (report.warnings or report.marker_warnings):
+        return 1
+    return 0
+
 
 def _doctor_main(argv: Sequence[str]) -> int:
     parser = create_doctor_parser()
@@ -410,6 +457,8 @@ def _slim_main(argv: Sequence[str]) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     values = list(sys.argv[1:] if argv is None else argv)
+    if values and values[0] == "compare":
+        return _compare_main(values[1:])
     if values and values[0] == "doctor":
         return _doctor_main(values[1:])
     if values and values[0] == "slim":

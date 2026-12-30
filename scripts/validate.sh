@@ -57,13 +57,13 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "1.0.0"
+    assert metadata.get("Version") == "1.1.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
-    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py"):
+    for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py"):
         assert expected in names, expected
-    print("Wheel contains doctor, versions, slim, ast_sync, environment, policy and API modules; runtime dependencies: []")
+    print("Wheel contains doctor, versions, slim, ast_sync, environment, policy, API and comparison modules; runtime dependencies: []")
 PY
 
 printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
@@ -89,6 +89,29 @@ uv venv --python "$(command -v python)" "$TMP_ROOT/wheel-venv"
   "$TMP_ROOT/wheel-venv/bin/whypip" doctor --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-doctor.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" slim --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-slim.json"
   python -c 'import json,sys; e=json.load(open(sys.argv[1], encoding="utf-8")); d=json.load(open(sys.argv[2], encoding="utf-8")); s=json.load(open(sys.argv[3], encoding="utf-8")); assert e["environment"]["kind"] == "venv" and not e["environment"]["activated"] and not e["environment"]["target_packages_imported"]; assert d["environment"]["root"] == e["environment"]["root"]; assert s["environment"]["root"] == e["environment"]["root"]; print("Foreign venv metadata-only wheel smoke checks passed")' "$TMP_ROOT/foreign-venv.json" "$TMP_ROOT/foreign-doctor.json" "$TMP_ROOT/foreign-slim.json"
+  COMPARE_LEFT="$TMP_ROOT/compare-left"
+  COMPARE_RIGHT="$TMP_ROOT/compare-right"
+  "$TMP_ROOT/wheel-venv/bin/python" -m venv --without-pip "$COMPARE_LEFT"
+  "$TMP_ROOT/wheel-venv/bin/python" -m venv --without-pip "$COMPARE_RIGHT"
+  "$TMP_ROOT/wheel-venv/bin/whypip" compare "$COMPARE_LEFT" "$COMPARE_RIGHT" --json --fail-on-diff > "$TMP_ROOT/compare.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.compare.v1" and not d["summary"]["has_differences"]; print("Clean-wheel comparison CLI smoke check passed")' "$TMP_ROOT/compare.json"
+  "$TMP_ROOT/wheel-venv/bin/python" - "$COMPARE_RIGHT" <<'PY'
+from whypip import inspect_venv
+import sys
+target = inspect_venv(sys.argv[1]).target
+metadata = target.site_packages[0] / "whypip-wheel-smoke-1.0.dist-info"
+metadata.mkdir()
+(metadata / "METADATA").write_text(
+    "Metadata-Version: 2.1" + chr(10) + "Name: whypip-wheel-smoke" + chr(10) + "Version: 1.0" + chr(10),
+    encoding="utf-8",
+)
+PY
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" compare "$COMPARE_LEFT" "$COMPARE_RIGHT" --json --fail-on-diff > "$TMP_ROOT/compare-diff.json"
+  COMPARE_STATUS=$?
+  set -e
+  test "$COMPARE_STATUS" -eq 1
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["summary"]["added_count"] == 1; assert d["added"][0]["canonical_name"] == "whypip-wheel-smoke"; print("Clean-wheel comparison diff and exit-code smoke checks passed")' "$TMP_ROOT/compare-diff.json"
   "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'
 from pathlib import Path
 import sys
