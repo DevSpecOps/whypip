@@ -57,13 +57,13 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "1.3.0"
+    assert metadata.get("Version") == "1.4.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
     for expected in ("whypip/doctor.py", "whypip/versions.py", "whypip/slim.py", "whypip/ast_sync.py", "whypip/environment.py", "whypip/policy.py", "whypip/api.py", "whypip/comparison.py", "whypip/graph_diff.py"):
         assert expected in names, expected
-    print("Wheel contains doctor, versions, slim, ast_sync, environment, policy, API and comparison modules; runtime dependencies: []")
+    print("Wheel contains doctor, versions, slim, ast_sync, environment, policy, API, comparison and graph-diff modules; runtime dependencies: []")
 PY
 
 printf '\n=== CLEAN WHEEL INSTALLATION ===\n'
@@ -144,6 +144,10 @@ PY
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.graph.v1" and d["found"] and any(n["canonical_name"] == "whypip" for n in d["nodes"]); print("Clean-wheel graph JSON smoke check passed")' "$TMP_ROOT/graph.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --no-color > "$TMP_ROOT/graph-tree.txt"
   python -c 'from pathlib import Path; import sys; t=Path(sys.argv[1]).read_text(encoding="utf-8"); assert "whypip==" in t and chr(27) + "[" not in t; print("Clean-wheel graph tree smoke check passed")' "$TMP_ROOT/graph-tree.txt"
+  "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --no-color --include-optional > "$TMP_ROOT/graph-tree-optional.txt"
+  python -c 'from pathlib import Path; import sys; t=Path(sys.argv[1]).read_text(encoding="utf-8"); assert "whypip==" in t and chr(27) + "[" not in t; print("Clean-wheel expanded optional tree smoke check passed")' "$TMP_ROOT/graph-tree-optional.txt"
+  "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format json --include-optional > "$TMP_ROOT/graph-optional.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["schema_version"] == "whypip.graph.v1" and d["found"]; print("Clean-wheel full JSON is independent of optional tree flag")' "$TMP_ROOT/graph-optional.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format dot > "$TMP_ROOT/graph.dot"
   python -c 'from pathlib import Path; import sys; d=Path(sys.argv[1]).read_text(encoding="utf-8"); assert d.startswith("digraph whypip {") and d.endswith("}" + chr(10)); print("Clean-wheel Graphviz DOT smoke check passed")' "$TMP_ROOT/graph.dot"
   "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'

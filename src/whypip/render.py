@@ -183,6 +183,7 @@ def render_dependency_tree(
     root: Optional[str] = None,
     color: Optional[bool] = None,
     ascii_only: bool = False,
+    include_optional: bool = False,
 ) -> str:
     if root is not None and root not in graph.distributions:
         return "Package {0!r} is not installed in this environment.".format(root)
@@ -226,7 +227,11 @@ def render_dependency_tree(
         missing_values.sort(key=lambda item: (item[0], item[1] or ""))
 
     optional_targets = {edge.target for edge in optional_edges}
-    visible_nodes = included.union(optional_targets)
+    visible_nodes = (
+        included.union(optional_targets) if include_optional else set(included)
+    )
+    missing_required = [item for item in missing_edges if item.extra is None]
+    missing_optional = [item for item in missing_edges if item.extra is not None]
     roots = (
         [(root, (root,))]
         if root is not None
@@ -235,11 +240,12 @@ def render_dependency_tree(
     lines = [
         "whypip dependency graph",
         "Direction: requiring package -> dependency",
-        "Packages shown: {0} | active edges: {1} | optional references: {2} | missing references: {3}".format(
+        "Packages: {0} | active edges: {1} | optional references: {2} | missing required: {3} | missing optional: {4}".format(
             len(visible_nodes),
             len(active_edges),
             len(optional_edges),
-            len(missing_edges),
+            len(missing_required),
+            len(missing_optional),
         ),
     ]
     if not roots:
@@ -271,6 +277,9 @@ def render_dependency_tree(
         name, prefix, is_last, ancestors, relation, extra, component = stack.pop()
         connector = branch_last if is_last else branch_more
         package = graph.distributions.get(name)
+        if relation == "optional-summary":
+            lines.append(prefix + connector + _paint(name, "33", use_color))
+            continue
         if relation == "missing":
             label = "{0} [missing required]".format(name)
             if extra is not None:
@@ -307,14 +316,38 @@ def render_dependency_tree(
         children.extend(
             ("active", target, None) for target in active_by_source.get(name, [])
         )
-        children.extend(
-            ("optional", target, child_extra)
-            for target, child_extra in optional_by_source.get(name, [])
-        )
-        children.extend(
-            ("missing", target, child_extra)
-            for target, child_extra in missing_by_source.get(name, [])
-        )
+        optional_children = optional_by_source.get(name, [])
+        missing_children = missing_by_source.get(name, [])
+        if include_optional:
+            children.extend(
+                ("optional", target, child_extra)
+                for target, child_extra in optional_children
+            )
+            children.extend(
+                ("missing", target, child_extra)
+                for target, child_extra in missing_children
+            )
+        else:
+            extra_counts: Dict[str, int] = {}
+            for _, child_extra in optional_children:
+                extra_name = child_extra or "unknown"
+                extra_counts[extra_name] = extra_counts.get(extra_name, 0) + 1
+            for _, child_extra in missing_children:
+                if child_extra is not None:
+                    extra_counts[child_extra] = extra_counts.get(child_extra, 0) + 1
+            if extra_counts:
+                details = ", ".join(
+                    "{0} ({1} optional requirements)".format(extra, extra_counts[extra])
+                    for extra in sorted(extra_counts)
+                )
+                children.append(
+                    ("optional-summary", "Optional extras: " + details, None)
+                )
+            children.extend(
+                ("missing", target, None)
+                for target, child_extra in missing_children
+                if child_extra is None
+            )
         for child_index in range(len(children) - 1, -1, -1):
             child_kind, child_name, child_extra = children[child_index]
             stack.append(

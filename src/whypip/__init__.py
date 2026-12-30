@@ -1,6 +1,6 @@
 """Zero-runtime-dependency Python dependency and environment inspection."""
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 from whypip.api import (
     VenvInspection,

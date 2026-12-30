@@ -226,6 +226,11 @@ def create_graph_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="use ASCII tree connectors instead of Unicode characters",
     )
+    parser.add_argument(
+        "--include-optional",
+        action="store_true",
+        help="expand optional extra-conditioned requirements in terminal tree output",
+    )
     return parser
 
 
@@ -281,6 +286,7 @@ def _graph_main(argv: Sequence[str]) -> int:
             root=root,
             color=arguments.color,
             ascii_only=arguments.ascii,
+            include_optional=arguments.include_optional,
         )
     )
     return 0
