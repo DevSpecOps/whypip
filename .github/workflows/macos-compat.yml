@@ -64,22 +64,8 @@ jobs:
           assert requirements == [], requirements
           PY
           python -m pip check
-      - name: Run unit and differential tests
-        run: python -m pytest -q
-      - name: Verify installed CLI
-        run: |
-          python -m whypip --version
-          python -m whypip --json
-          whypip --version
-          whypip --json
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); assert json.loads(r.stdout)['schema_version']=='whypip.slim.v1'"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'imports', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); assert json.loads(r.stdout)['schema_version']=='whypip.imports.v1'"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'sync', '--check', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.sync.v1' and d['passed']"
-          VENV_ROOT="$RUNNER_TEMP/whypip-foreign-venv"
-          python -m venv "$VENV_ROOT"
-          python -m whypip --venv "$VENV_ROOT" --json
-          python -m whypip doctor --venv "$VENV_ROOT" --json
-          python -m whypip slim --venv "$VENV_ROOT" --json
+      - name: Run shared GitHub CI contract
+        run: python scripts/ci_test.py
       - name: Record compatibility result
         if: always()
         env:

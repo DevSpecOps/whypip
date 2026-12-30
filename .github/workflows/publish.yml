@@ -61,17 +61,8 @@ jobs:
         run: |
           python -c "import importlib.metadata as m; assert not (m.distribution('whypip').requires or [])"
           python -m pip check
-      - name: Run tests and installed CLI
-        run: |
-          python -m pytest -q
-          python -m whypip --version
-          python -m whypip --json
-          whypip --version
-          whypip --json
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'doctor', '--json'],capture_output=True,text=True); assert r.returncode in (0,1), (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.doctor.v1'; print('Doctor JSON smoke check passed')"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'slim', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.slim.v1'; print('Slim JSON smoke check passed')"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'imports', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.imports.v1'; print('Import inventory smoke check passed')"
-          python -c "import json,subprocess,sys; r=subprocess.run([sys.executable, '-m', 'whypip', 'sync', '--check', '.', '--json'],capture_output=True,text=True); assert r.returncode == 0, (r.returncode,r.stderr); d=json.loads(r.stdout); assert d['schema_version']=='whypip.sync.v1' and d['passed']; print('Dependency sync smoke check passed')"
+      - name: Run shared GitHub CI contract
+        run: python scripts/ci_test.py
 
   quality:
     name: Release Quality and Security

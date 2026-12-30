@@ -6,7 +6,7 @@ Every pull request targeting `main` must pass the mandatory Linux/Windows test m
 
 Intel macOS (`x86_64`) compatibility is tested separately by `.github/workflows/macos-compat.yml` across Python 3.9–3.13. That workflow runs after updates to `main`, on release-tag pushes, weekly, and on manual dispatch. It is intentionally not a required PR check: hosted-runner capacity must not block ordinary development or merges. Its result remains visible as a separate compatibility signal; a queued or cancelled job is not a passing test.
 
-No code change reaches `main` without a pull request and successful required checks.
+No code change reaches main without a pull request and successful required checks. The OS/Python matrix calls the shared scripts/ci_test.py contract, also used by the local staged-index preflight. This keeps unit tests, installed CLI JSON schemas, dependency sync, stable API, and foreign-venv smoke checks in one executable test sequence.
 
 ## Releases
 

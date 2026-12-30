@@ -89,17 +89,7 @@ def test_policy_rejects_malformed_entries_inside_its_section(tmp_path):
         load_policy(tmp_path)
 
 
-def test_python39_policy_fallback_parses_supported_scalars(monkeypatch, tmp_path):
-    import whypip.policy as policy_module
-
-    real_import = policy_module.importlib.import_module
-
-    def without_tomllib(name):
-        if name == "tomllib":
-            raise ImportError("tomllib is unavailable before Python 3.11")
-        return real_import(name)
-
-    monkeypatch.setattr(policy_module.importlib, "import_module", without_tomllib)
+def test_policy_parser_parses_supported_scalars_on_all_python_versions(tmp_path):
     _write_config(
         tmp_path / "pyproject.toml",
         "[project]\nname = \"demo\"\n"
@@ -110,24 +100,12 @@ def test_python39_policy_fallback_parses_supported_scalars(monkeypatch, tmp_path
     )
 
 
-def test_python39_policy_fallback_rejects_duplicate_table_and_invalid_numbers(
-    monkeypatch, tmp_path
-):
-    import whypip.policy as policy_module
-
-    real_import = policy_module.importlib.import_module
-
-    def without_tomllib(name):
-        if name == "tomllib":
-            raise ImportError("tomllib is unavailable before Python 3.11")
-        return real_import(name)
-
-    monkeypatch.setattr(policy_module.importlib, "import_module", without_tomllib)
+def test_policy_parser_rejects_duplicate_table_and_invalid_numbers(tmp_path):
     _write_config(
         tmp_path / "pyproject.toml",
         "[tool.whypip]\nmax_paths = 12\n[tool.whypip]\ndoctor_strict = true\n",
     )
-    with pytest.raises(PolicyConfigurationError, match=r"Duplicate \[tool.whypip\] table"):
+    with pytest.raises(PolicyConfigurationError, match=r"Duplicate \[tool\.whypip\] table"):
         load_policy(tmp_path)
 
     _write_config(tmp_path / "pyproject.toml", "[tool.whypip]\nmax_paths = 01\n")
@@ -135,17 +113,7 @@ def test_python39_policy_fallback_rejects_duplicate_table_and_invalid_numbers(
         load_policy(tmp_path)
 
 
-def test_python39_policy_fallback_accepts_toml_base_prefixed_integers(monkeypatch, tmp_path):
-    import whypip.policy as policy_module
-
-    real_import = policy_module.importlib.import_module
-
-    def without_tomllib(name):
-        if name == "tomllib":
-            raise ImportError("tomllib is unavailable before Python 3.11")
-        return real_import(name)
-
-    monkeypatch.setattr(policy_module.importlib, "import_module", without_tomllib)
+def test_policy_parser_accepts_toml_base_prefixed_integers(tmp_path):
     _write_config(
         tmp_path / "pyproject.toml",
         "[tool.whypip]\nmax_paths = 0x20\nslim_max_mb = 0b1010\n",

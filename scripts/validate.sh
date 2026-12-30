@@ -29,7 +29,7 @@ ruff check src tests scripts
 mypy src/whypip
 bandit -q -r src/whypip
 python -m compileall -q src/whypip
-actionlint
+actionlint .github/workflows/*.yml
 
 printf '\n=== SOURCE AND WHEEL BUILD ===\n'
 mkdir -p "$TMP_ROOT/dist"

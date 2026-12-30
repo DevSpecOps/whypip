@@ -36,10 +36,11 @@ Clone the repository and synchronize its development environment:
 git clone https://github.com/DevSpecOps/whypip.git
 cd whypip
 uv sync --group dev
+bash scripts/install-git-hooks.sh
 uv run bash scripts/validate.sh
 ```
 
-`uv sync` creates `.venv` when it does not exist, installs whypip as an editable project, and installs the `dev` dependency group from `pyproject.toml` / `uv.lock`.
+The development sync command creates .venv when absent, installs whypip as an editable project, and installs the dev dependency group from pyproject.toml / uv.lock. The hook installer configures the repository-local pre-commit hook. It validates the exact staged index in a temporary checkout, runs the shared GitHub CI contract on CPython 3.9–3.13, then runs the full quality/build/wheel validator. It requires uv and actionlint; the first run also provisions the supported Python interpreters.
 
 ## Usage
 
@@ -189,7 +190,7 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v0.2.0 — PEP 440, doctor, metadata/RECORD integrity and conservative REQUESTED-based dependency assessment (implemented on `main`).
 - v0.3.0 — `slim` RECORD disk accounting, shared-file handling, conservative transitive estimates, import-time profiling and a fail-closed `--max-mb` gate (implemented on `main`).
 - v0.4.0 — AST import inventory and dependency synchronization (implemented on `main`).
-- v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (released).
+- v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (release candidate; publication follows mandatory CI).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 

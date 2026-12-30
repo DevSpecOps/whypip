@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import math
 import re
 from dataclasses import dataclass
@@ -130,30 +129,8 @@ def _parse_tool_whypip_fallback(source: str) -> Dict[str, object]:
 
 
 def _parse_tool_whypip(source: str) -> Dict[str, object]:
-    try:
-        tomllib = importlib.import_module("tomllib")
-    except ImportError:
-        return _parse_tool_whypip_fallback(source)
-
-    try:
-        document = tomllib.loads(source)
-    except (TypeError, ValueError) as error:
-        raise PolicyConfigurationError(
-            "Invalid TOML configuration: {0}".format(error)
-        ) from error
-
-    tool = document.get("tool", {})
-    if not isinstance(tool, dict):
-        raise PolicyConfigurationError("[tool] must be a TOML table.")
-    section = tool.get("whypip", {})
-    if not isinstance(section, dict):
-        raise PolicyConfigurationError("[tool.whypip] must be a TOML table.")
-    values: Dict[str, object] = {}
-    for key, value in section.items():
-        if key not in _POLICY_KEYS:
-            raise PolicyConfigurationError("Unknown [tool.whypip] key {0!r}.".format(key))
-        values[key] = value
-    return values
+    """Parse the supported scalar subset without requiring a TOML runtime module."""
+    return _parse_tool_whypip_fallback(source)
 
 
 def _validate_policy(values: Dict[str, object]) -> Policy:

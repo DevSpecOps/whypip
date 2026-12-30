@@ -29,7 +29,7 @@
 - Main/development dependency separation and `sync --check`.
 - Explicit reporting of dynamic imports that static analysis cannot resolve.
 
-## v1.0.0 — Stable API and policy (released)
+## v1.0.0 — Stable API and policy (feature complete; release gated)
 
 - Stable public API and versioned JSON schema.
 - `[tool.whypip]` policy configuration.
