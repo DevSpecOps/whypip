@@ -27,6 +27,11 @@ from whypip.graph_diff import (
     render_graph_diff,
 )
 from whypip.policy import Policy, load_policy
+from whypip.policy_check import (
+    check_policy,
+    policy_report_data,
+    render_policy_report,
+)
 from whypip.render import (
     dependency_graph_data,
     explanation_data,
@@ -61,7 +66,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="whypip",
         description="Inspect Python distributions and explain dependency relationships.",
-        epilog="Use graph, graph-diff, doctor, slim, imports or sync --check for project diagnostics.",
+        epilog="Use graph, graph-diff, policy check, doctor, slim, imports or sync --check for project diagnostics.",
     )
     parser.add_argument(
         "package",
@@ -185,6 +190,73 @@ def _environment_banner(target: EnvironmentTarget) -> str:
     lines.extend("Warning: {0}".format(item) for item in target.warnings)
     lines.extend("Marker warning: {0}".format(item) for item in target.marker_warnings)
     return "\n".join(lines)
+
+
+
+def create_policy_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="whypip policy",
+        description="Validate installed distributions against dependency policy rules.",
+    )
+    subparsers = parser.add_subparsers(dest="policy_command", required=True)
+    check_parser = subparsers.add_parser(
+        "check",
+        help="check required and forbidden distribution rules",
+        description="Check [tool.whypip] required_distributions and forbidden_distributions.",
+    )
+    check_parser.add_argument(
+        "--venv",
+        type=Path,
+        help="inspect a foreign virtual environment without activating it",
+    )
+    check_parser.add_argument(
+        "--config",
+        type=Path,
+        help="read [tool.whypip] policy from this pyproject.toml",
+    )
+    check_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="emit deterministic whypip.policy.v1 JSON",
+    )
+    return parser
+
+
+def _policy_main(argv: Sequence[str]) -> int:
+    parser = create_policy_parser()
+    arguments = parser.parse_args(argv)
+    try:
+        policy, environment_target, distributions = _load_inspection_context(
+            arguments.venv, arguments.config
+        )
+        if environment_target is None:
+            graph = build_graph()
+        else:
+            graph = build_graph(
+                distributions=distributions,
+                environment=environment_target.marker_environment,
+            )
+        report = check_policy(
+            policy,
+            graph,
+            environment=(
+                environment_target.marker_environment
+                if environment_target is not None
+                else None
+            ),
+            environment_target=environment_target,
+        )
+    except Exception as error:
+        print("whypip: policy inspection failed: {0}".format(error), file=sys.stderr)
+        return 2
+
+    if arguments.json:
+        sys.stdout.write(render_json(policy_report_data(report)))
+    else:
+        if environment_target is not None:
+            print(_environment_banner(environment_target))
+        print(render_policy_report(report))
+    return 0 if report.passed else 1
 
 
 def create_graph_parser() -> argparse.ArgumentParser:
@@ -618,6 +690,8 @@ def _slim_main(argv: Sequence[str]) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     values = list(sys.argv[1:] if argv is None else argv)
+    if values and values[0] == "policy":
+        return _policy_main(values[1:])
     if values and values[0] == "graph":
         return _graph_main(values[1:])
     if values and values[0] == "graph-diff":

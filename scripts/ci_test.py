@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Sequence
 
 from whypip import (
+    Policy,
     __version__,
+    check_policy,
     compare_venvs,
     diff_venv_graphs,
     inspect_doctor,
@@ -183,13 +185,62 @@ def main() -> int:
     print("PASS: doctor, slim, imports, sync and versioned JSON schemas")
     print("PASS: compact/expanded tree, complete JSON and DOT dependency graph renderers")
 
-    if not inspect_graph().distributions:
+    public_graph = inspect_graph()
+    if not public_graph.distributions:
         raise RuntimeError("Public inspect_graph() returned an empty environment.")
+    policy_report = check_policy(
+        Policy(required_distributions=("whypip>=1.5.0,<2",)),
+        public_graph,
+    )
+    if not policy_report.passed:
+        raise RuntimeError("Public check_policy() did not pass a satisfied policy.")
     if inspect_doctor().distribution_count < 1:
         raise RuntimeError("Public inspect_doctor() did not inspect the active environment.")
     if inspect_slim().distribution_count < 1:
         raise RuntimeError("Public inspect_slim() did not inspect the active environment.")
-    print("PASS: stable public Python API")
+    print("PASS: stable public Python API, including dependency policy enforcement")
+
+    with tempfile.TemporaryDirectory(prefix="whypip-policy-contract-") as temporary:
+        policy_config = Path(temporary) / "policy.toml"
+        policy_config.write_text(
+            "[tool.whypip]" + chr(10)
+            + "required_distributions = [\"whypip>=1.5.0,<2\"]" + chr(10)
+            + "forbidden_distributions = [\"whypip-ci-never-installed\"]" + chr(10),
+            encoding="utf-8",
+        )
+        policy = json_command(
+            module_cli,
+            ["policy", "check", "--config", str(policy_config), "--json"],
+            "whypip.policy.v1",
+        )
+        if not policy["summary"]["passed"] or policy["findings"]:
+            raise RuntimeError("Policy CLI did not pass a satisfied required/forbidden rule set.")
+
+        policy_config.write_text(
+            "[tool.whypip]" + chr(10)
+            + "required_distributions = [\"whypip>=99\"]" + chr(10)
+            + "forbidden_distributions = [\"whypip\"]" + chr(10),
+            encoding="utf-8",
+        )
+        policy_failure = json_command(
+            module_cli,
+            ["policy", "check", "--config", str(policy_config), "--json"],
+            "whypip.policy.v1",
+            allowed_codes=(1,),
+        )
+        if policy_failure["summary"]["finding_count"] != 2:
+            raise RuntimeError("Policy CLI did not report missing required and installed forbidden rules.")
+        empty_config = Path(temporary) / "empty-policy.toml"
+        empty_config.write_text("[tool.whypip]" + chr(10), encoding="utf-8")
+        empty_policy = json_command(
+            module_cli,
+            ["policy", "check", "--config", str(empty_config), "--json"],
+            "whypip.policy.v1",
+            allowed_codes=(1,),
+        )
+        if empty_policy["summary"]["passed"] or empty_policy["summary"]["complete"]:
+            raise RuntimeError("An empty dependency policy must fail closed.")
+        print("PASS: dependency policy CLI, PEP 440 rules, fail-closed behavior and versioned JSON schema")
 
     with tempfile.TemporaryDirectory(prefix="whypip-ci-contract-") as temporary:
         foreign_venv = Path(temporary) / "foreign-venv"

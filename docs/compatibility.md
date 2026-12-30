@@ -41,3 +41,7 @@ The Python version marker values are read from pyvenv.cfg or inferred from the v
 ## Compatibility changes
 
 Patch and minor releases preserve the documented public entry points and existing JSON field meanings. Breaking API changes or incompatible JSON schema changes require a major version. New report fields must be optional and deterministic. Runtime dependency additions require an explicit architecture decision and a compatibility update; the zero-runtime-dependency invariant remains the default project contract.
+
+## Dependency policy output
+
+The `whypip.policy.v1` schema is introduced in v1.5.0 by `whypip policy check --json`. It reports configured required and forbidden rules, skipped marker-conditioned rules, findings, metadata warnings, marker warnings and whether evaluation was complete. A policy only passes when at least one rule is configured, evaluation is complete, and no rule findings exist. The report does not modify the inspected environment. The `check_policy(policy, graph, environment=None, environment_target=None)` API returns `PolicyReport`; policy checks over a foreign environment use the metadata-only `EnvironmentTarget` snapshot.

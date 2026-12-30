@@ -4,6 +4,21 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-30
+
+### Added
+
+- Add `whypip policy check` with `whypip.policy.v1` deterministic JSON and text reporting.
+- Add `required_distributions` and `forbidden_distributions` PEP 508 requirement arrays to `[tool.whypip]`, including PEP 440 version constraints and environment markers.
+- Support metadata-only policy checks against foreign virtual environments, with fail-closed results when environment or version metadata is incomplete.
+- Export `check_policy`, `Policy`, `PolicyFinding`, `PolicyReport` and `PolicyConfigurationError` from the stable Python API.
+- Extend shared CI and clean-wheel validation for policy pass/fail, JSON schema and exit-code behavior.
+
+### Changed
+
+- Treat an empty policy as unconfigured and fail closed instead of reporting a vacuous PASS.
+- Extend the Python 3.9-compatible standard-library policy parser to validated TOML string arrays without adding runtime dependencies.
+
 ## [1.4.0] — 2026-12-30
 
 ### Changed

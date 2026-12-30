@@ -98,6 +98,11 @@ def test_documented_public_api_and_exceptions_are_exported():
 
     expected = {
         "inspect_graph",
+        "Policy",
+        "PolicyConfigurationError",
+        "PolicyFinding",
+        "PolicyReport",
+        "check_policy",
         "inspect_doctor",
         "inspect_slim",
         "inspect_venv",
