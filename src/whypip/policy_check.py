@@ -47,6 +47,10 @@ class PolicyReport:
     maximum_dependency_depth: int = 0
     maximum_dependency_depth_limit: Optional[int] = None
     forbid_dependency_cycles: bool = False
+    missing_required_dependency_count: int = 0
+    missing_optional_dependency_count: int = 0
+    forbid_missing_required_dependencies: bool = False
+    forbid_missing_optional_dependencies: bool = False
 
     @property
     def complete(self) -> bool:
@@ -243,6 +247,14 @@ def check_policy(
         raise PolicyConfigurationError(
             "forbid_dependency_cycles must be a boolean."
         )
+    if not isinstance(policy.forbid_missing_required_dependencies, bool):
+        raise PolicyConfigurationError(
+            "forbid_missing_required_dependencies must be a boolean."
+        )
+    if not isinstance(policy.forbid_missing_optional_dependencies, bool):
+        raise PolicyConfigurationError(
+            "forbid_missing_optional_dependencies must be a boolean."
+        )
 
     findings: List[PolicyFinding] = []
     warnings: List[str] = []
@@ -250,6 +262,12 @@ def check_policy(
     skipped_rule_count = 0
     graph_cycles, maximum_dependency_depth, deepest_component = (
         _dependency_structure(graph)
+    )
+    missing_required = tuple(
+        item for item in graph.missing_dependencies if item.extra is None
+    )
+    missing_optional = tuple(
+        item for item in graph.missing_dependencies if item.extra is not None
     )
 
     marker_environment = environment
@@ -278,6 +296,8 @@ def check_policy(
     graph_policy_configured = (
         policy.max_dependency_depth is not None
         or policy.forbid_dependency_cycles
+        or policy.forbid_missing_required_dependencies
+        or policy.forbid_missing_optional_dependencies
     )
     if not parsed_rules and not graph_policy_configured:
         warnings.append(
@@ -473,6 +493,42 @@ def check_policy(
             )
         )
 
+    if policy.forbid_missing_required_dependencies:
+        for missing in missing_required:
+            findings.append(
+                PolicyFinding(
+                    code="missing-required-dependency",
+                    rule_type="graph",
+                    requirement="{0} -> {1}".format(
+                        missing.source, missing.target
+                    ),
+                    canonical_name=missing.target,
+                    installed_version=None,
+                    specifier="",
+                    message="Required dependency declared by {0!r} is not installed.".format(
+                        missing.source
+                    ),
+                )
+            )
+
+    if policy.forbid_missing_optional_dependencies:
+        for missing in missing_optional:
+            findings.append(
+                PolicyFinding(
+                    code="missing-optional-dependency",
+                    rule_type="graph",
+                    requirement="{0} -> {1} [extra={2}]".format(
+                        missing.source, missing.target, missing.extra
+                    ),
+                    canonical_name=missing.target,
+                    installed_version=None,
+                    specifier="",
+                    message="Optional dependency for extra {0!r} declared by {1!r} is not installed.".format(
+                        missing.extra, missing.source
+                    ),
+                )
+            )
+
     findings.sort(
         key=lambda item: (
             item.rule_type,
@@ -490,6 +546,10 @@ def check_policy(
         maximum_dependency_depth=maximum_dependency_depth,
         maximum_dependency_depth_limit=policy.max_dependency_depth,
         forbid_dependency_cycles=policy.forbid_dependency_cycles,
+        missing_required_dependency_count=len(missing_required),
+        missing_optional_dependency_count=len(missing_optional),
+        forbid_missing_required_dependencies=policy.forbid_missing_required_dependencies,
+        forbid_missing_optional_dependencies=policy.forbid_missing_optional_dependencies,
         skipped_rule_count=skipped_rule_count,
         findings=tuple(findings),
         warnings=tuple(sorted(set(warnings))),
@@ -515,6 +575,10 @@ def policy_report_data(report: PolicyReport) -> Dict[str, object]:
             "maximum_dependency_depth": report.maximum_dependency_depth,
             "maximum_dependency_depth_limit": report.maximum_dependency_depth_limit,
             "forbid_dependency_cycles": report.forbid_dependency_cycles,
+            "missing_required_dependency_count": report.missing_required_dependency_count,
+            "missing_optional_dependency_count": report.missing_optional_dependency_count,
+            "forbid_missing_required_dependencies": report.forbid_missing_required_dependencies,
+            "forbid_missing_optional_dependencies": report.forbid_missing_optional_dependencies,
             "skipped_rule_count": report.skipped_rule_count,
             "finding_count": len(report.findings),
             "warning_count": len(report.warnings),
@@ -554,6 +618,10 @@ def render_policy_report(report: PolicyReport) -> str:
         "Graph: cycles={0} | SCC-condensed maximum depth={1}".format(
             report.graph_cycle_count,
             report.maximum_dependency_depth,
+        ),
+        "Missing dependencies: required={0} | optional={1}".format(
+            report.missing_required_dependency_count,
+            report.missing_optional_dependency_count,
         ),
         "Findings: {0} | warnings: {1} | marker warnings: {2}".format(
             len(report.findings),

@@ -28,10 +28,17 @@ from whypip import (
 
 
 class PolicyContractDistribution:
-    def __init__(self, name: str, requirements: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        name: str,
+        requirements: Sequence[str] = (),
+        provides_extras: Sequence[str] = (),
+    ) -> None:
         self.metadata = Message()
         self.metadata["Name"] = name
         self.metadata["Version"] = "1.0"
+        for extra in provides_extras:
+            self.metadata["Provides-Extra"] = extra
         for requirement in requirements:
             self.metadata["Requires-Dist"] = requirement
         self.version = "1.0"
@@ -202,7 +209,7 @@ def main() -> int:
     if not public_graph.distributions:
         raise RuntimeError("Public inspect_graph() returned an empty environment.")
     policy_report = check_policy(
-        Policy(required_distributions=("whypip>=1.7.0,<2",)),
+        Policy(required_distributions=("whypip>=1.8.0,<2",)),
         public_graph,
     )
     if not policy_report.passed:
@@ -265,6 +272,46 @@ def main() -> int:
         for finding in structural_cycle_failure.findings
     ):
         raise RuntimeError("Public check_policy() did not reject an active dependency cycle.")
+
+    missing_graph = inspect_graph(
+        [
+            PolicyContractDistribution(
+                "whypip-policy-missing-root",
+                (
+                    "whypip-policy-required-missing",
+                    'whypip-policy-optional-missing; extra == "docs"',
+                ),
+                ("docs",),
+            )
+        ]
+    )
+    missing_inventory = check_policy(
+        Policy(max_dependency_depth=1),
+        missing_graph,
+    )
+    if (
+        missing_inventory.missing_required_dependency_count != 1
+        or missing_inventory.missing_optional_dependency_count != 1
+        or not missing_inventory.passed
+    ):
+        raise RuntimeError("Public check_policy() did not count missing dependency categories independently.")
+    missing_required_failure = check_policy(
+        Policy(forbid_missing_required_dependencies=True),
+        missing_graph,
+    )
+    if [item.code for item in missing_required_failure.findings] != [
+        "missing-required-dependency"
+    ]:
+        raise RuntimeError("Public check_policy() did not isolate missing required dependencies.")
+    missing_optional_failure = check_policy(
+        Policy(forbid_missing_optional_dependencies=True),
+        missing_graph,
+    )
+    if [item.code for item in missing_optional_failure.findings] != [
+        "missing-optional-dependency"
+    ]:
+        raise RuntimeError("Public check_policy() did not isolate missing optional-extra references.")
+
     for invalid_policy in (
         Policy(max_dependency_depth=0),
         Policy(forbid_dependency_cycles=1),
@@ -285,7 +332,7 @@ def main() -> int:
         policy_config = Path(temporary) / "policy.toml"
         policy_config.write_text(
             "[tool.whypip]" + chr(10)
-            + "required_distributions = [\"whypip>=1.7.0,<2\"]" + chr(10)
+            + "required_distributions = [\"whypip>=1.8.0,<2\"]" + chr(10)
             + "forbidden_distributions = [\"whypip-ci-never-installed\"]" + chr(10),
             encoding="utf-8",
         )
@@ -326,8 +373,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="whypip-ci-contract-") as temporary:
         foreign_venv = Path(temporary) / "foreign-venv"
         run(
-            [sys.executable, "-m", "venv", str(foreign_venv)],
-            label="create foreign virtual environment",
+            [sys.executable, "-m", "venv", "--without-pip", str(foreign_venv)],
+            label="create metadata-only foreign virtual environment",
         )
         summary = json_command(
             module_cli,
@@ -356,6 +403,52 @@ def main() -> int:
         snapshot = inspect_venv(str(foreign_venv))
         if snapshot.target.root != foreign_venv.resolve():
             raise RuntimeError("Public inspect_venv() resolved an unexpected target.")
+
+        if not snapshot.target.site_packages:
+            raise RuntimeError("Foreign venv has no environment-local site-packages.")
+        missing_metadata = (
+            snapshot.target.site_packages[0]
+            / "whypip-policy-missing-1.0.dist-info"
+        )
+        missing_metadata.mkdir()
+        (missing_metadata / "METADATA").write_text(
+            "Metadata-Version: 2.1" + chr(10)
+            + "Name: whypip-policy-missing" + chr(10)
+            + "Version: 1.0" + chr(10)
+            + "Provides-Extra: docs" + chr(10)
+            + "Requires-Dist: whypip-policy-required-missing" + chr(10)
+            + 'Requires-Dist: whypip-policy-optional-missing; extra == "docs"' + chr(10),
+            encoding="utf-8",
+        )
+        missing_policy_file = Path(temporary) / "missing-dependency-policy.toml"
+        missing_policy_file.write_text(
+            "[tool.whypip]" + chr(10)
+            + "forbid_missing_optional_dependencies = true" + chr(10),
+            encoding="utf-8",
+        )
+        missing_cli_report = json_command(
+            module_cli,
+            [
+                "policy",
+                "check",
+                "--venv",
+                str(foreign_venv),
+                "--config",
+                str(missing_policy_file),
+                "--json",
+            ],
+            "whypip.policy.v1",
+            allowed_codes=(1,),
+        )
+        missing_summary = missing_cli_report["summary"]
+        if (
+            missing_summary["missing_required_dependency_count"] != 1
+            or missing_summary["missing_optional_dependency_count"] != 1
+            or missing_summary["passed"]
+            or [item["code"] for item in missing_cli_report["findings"]]
+            != ["missing-optional-dependency"]
+        ):
+            raise RuntimeError("Foreign-venv policy CLI did not isolate missing optional-extra references.")
 
         left_venv = Path(temporary) / "compare-left"
         right_venv = Path(temporary) / "compare-right"

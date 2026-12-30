@@ -89,3 +89,11 @@
 - Measure depth on the DAG produced by collapsing SCCs; report cycle count independently.
 - Keep SCC and topological analysis iterative, deterministic and standard-library-only.
 - Extend whypip.policy.v1 with graph metrics and exercise the rules through API, CLI, CI and clean-wheel validation.
+
+## v1.8.0 — Missing dependency integrity policies (in development)
+
+- Report missing required and optional-extra references as separate counts.
+- Add independent boolean controls to fail on missing required dependencies or missing optional-extra references.
+- Preserve non-blocking visibility when the corresponding enforcement flag is disabled.
+- Cover current and foreign environments through public API, CLI, CI and clean-wheel smoke tests.
+- Extend `whypip.policy.v1` with additive summary fields and retain `PolicyReport` constructor compatibility.

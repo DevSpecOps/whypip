@@ -53,3 +53,7 @@ v1.6.0 adds `allowed_distributions` as a third policy-rule array. When non-empty
 ## Dependency graph structural policy extension
 
 v1.7.0 adds max_dependency_depth and forbid_dependency_cycles to [tool.whypip]. Depth is measured as edge hops in the acyclic graph obtained by collapsing SCCs; cycle count remains independently observable. When cycles are forbidden, a cyclic SCC or self-loop is reported as a dependency-cycle finding. The whypip.policy.v1 JSON summary gains additive fields graph_cycle_count, maximum_dependency_depth, maximum_dependency_depth_limit, and forbid_dependency_cycles. Existing report fields and meanings are unchanged.
+
+## Missing dependency integrity extension
+
+v1.8.0 adds `forbid_missing_required_dependencies` and `forbid_missing_optional_dependencies` to `[tool.whypip]`. Missing required references (`extra is None`) and missing optional-extra references are counted separately. Each category only creates policy findings when its own boolean is enabled. Since installed metadata cannot identify which extras were selected at installation time, enabling the optional rule checks all missing references conditioned on provided extras. The `whypip.policy.v1` summary adds `missing_required_dependency_count`, `missing_optional_dependency_count`, `forbid_missing_required_dependencies`, and `forbid_missing_optional_dependencies`. `PolicyReport` appends the same metrics and flags as defaulted fields.

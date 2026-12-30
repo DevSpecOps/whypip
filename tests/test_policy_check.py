@@ -17,9 +17,11 @@ from whypip.policy_check import PolicyReport, policy_report_data
 
 
 class FakeDistribution:
-    def __init__(self, name, version="1.0", requires=()):
+    def __init__(self, name, version="1.0", requires=(), provides_extras=()):
         self.metadata = Message()
         self.metadata["Name"] = name
+        for extra in provides_extras:
+            self.metadata["Provides-Extra"] = extra
         self.version = version
         self.requires = list(requires)
 
@@ -357,6 +359,174 @@ def test_graph_only_policy_is_configured_and_does_not_fail_as_empty():
     assert report.warnings == ()
 
 
+def _missing_reference_graph():
+    return _graph(
+        FakeDistribution(
+            "application",
+            requires=(
+                "missing-required-package",
+                'missing-optional-package; extra == "docs"',
+            ),
+            provides_extras=("docs",),
+        )
+    )
+
+
+def test_missing_dependency_references_are_counted_without_blocking_by_default():
+    graph = _missing_reference_graph()
+
+    report = check_policy(Policy(max_dependency_depth=1), graph)
+
+    assert report.missing_required_dependency_count == 1
+    assert report.missing_optional_dependency_count == 1
+    assert report.findings == ()
+    assert report.passed is True
+
+
+def test_policy_can_forbid_missing_required_dependencies_independently():
+    report = check_policy(
+        Policy(forbid_missing_required_dependencies=True),
+        _missing_reference_graph(),
+    )
+
+    assert report.missing_required_dependency_count == 1
+    assert report.missing_optional_dependency_count == 1
+    assert len(report.findings) == 1
+    finding = report.findings[0]
+    assert finding.code == "missing-required-dependency"
+    assert finding.rule_type == "graph"
+    assert finding.canonical_name == "missing-required-package"
+    assert finding.requirement == "application -> missing-required-package"
+    assert report.passed is False
+
+
+def test_policy_can_forbid_missing_optional_extra_references_independently():
+    report = check_policy(
+        Policy(forbid_missing_optional_dependencies=True),
+        _missing_reference_graph(),
+    )
+
+    assert report.missing_required_dependency_count == 1
+    assert report.missing_optional_dependency_count == 1
+    assert len(report.findings) == 1
+    finding = report.findings[0]
+    assert finding.code == "missing-optional-dependency"
+    assert finding.rule_type == "graph"
+    assert finding.canonical_name == "missing-optional-package"
+    assert finding.requirement == "application -> missing-optional-package [extra=docs]"
+    assert report.passed is False
+
+
+def test_policy_can_forbid_both_missing_dependency_categories():
+    report = check_policy(
+        Policy(
+            forbid_missing_required_dependencies=True,
+            forbid_missing_optional_dependencies=True,
+        ),
+        _missing_reference_graph(),
+    )
+
+    assert {finding.code for finding in report.findings} == {
+        "missing-required-dependency",
+        "missing-optional-dependency",
+    }
+    assert len(report.findings) == 2
+    assert report.passed is False
+
+
+def test_missing_dependency_policy_reports_counts_and_rules_in_json():
+    report = policy_report_data(
+        check_policy(
+            Policy(
+                forbid_missing_required_dependencies=True,
+                forbid_missing_optional_dependencies=False,
+            ),
+            _missing_reference_graph(),
+        )
+    )
+
+    summary = report["summary"]
+    assert summary["missing_required_dependency_count"] == 1
+    assert summary["missing_optional_dependency_count"] == 1
+    assert summary["forbid_missing_required_dependencies"] is True
+    assert summary["forbid_missing_optional_dependencies"] is False
+    assert [finding["code"] for finding in report["findings"]] == [
+        "missing-required-dependency"
+    ]
+
+
+def test_missing_dependency_policy_is_a_valid_graph_only_policy():
+    report = check_policy(
+        Policy(forbid_missing_optional_dependencies=True),
+        _missing_reference_graph(),
+    )
+
+    assert report.warnings == ()
+    assert report.complete is True
+    assert report.passed is False
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("forbid_missing_required_dependencies", 1),
+        ("forbid_missing_required_dependencies", None),
+        ("forbid_missing_optional_dependencies", "true"),
+        ("forbid_missing_optional_dependencies", 0),
+    ],
+)
+def test_public_policy_api_rejects_non_boolean_missing_dependency_flags(field, value):
+    graph = _missing_reference_graph()
+
+    with pytest.raises(PolicyConfigurationError, match=field):
+        check_policy(Policy(**{field: value}), graph)
+
+
+def test_policy_cli_counts_missing_references_and_enforces_required_flag(
+    tmp_path, monkeypatch, capsys
+):
+    graph = _missing_reference_graph()
+    monkeypatch.setattr("whypip.cli.build_graph", lambda: graph)
+    config = _write_policy(
+        tmp_path / "missing-policy.toml",
+        'required_distributions = ["application"]\n'
+        'forbid_missing_required_dependencies = true\n',
+    )
+
+    assert main(["policy", "check", "--config", str(config), "--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["missing_required_dependency_count"] == 1
+    assert payload["summary"]["missing_optional_dependency_count"] == 1
+    assert any(
+        item["code"] == "missing-required-dependency"
+        for item in payload["findings"]
+    )
+    assert not any(
+        item["code"] == "missing-optional-dependency"
+        for item in payload["findings"]
+    )
+
+
+def test_policy_cli_can_fail_on_missing_optional_references_only(
+    tmp_path, monkeypatch, capsys
+):
+    graph = _missing_reference_graph()
+    monkeypatch.setattr("whypip.cli.build_graph", lambda: graph)
+    config = _write_policy(
+        tmp_path / "optional-policy.toml",
+        'required_distributions = ["application"]\n'
+        'forbid_missing_optional_dependencies = true\n',
+    )
+
+    assert main(["policy", "check", "--config", str(config), "--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["missing_required_dependency_count"] == 1
+    assert payload["summary"]["missing_optional_dependency_count"] == 1
+    assert [item["code"] for item in payload["findings"]] == [
+        "missing-optional-dependency"
+    ]
+
+
 def test_required_policy_rules_check_presence_and_pep440_versions():
     graph = _graph(
         FakeDistribution("requests", "2.31.0"),
@@ -571,6 +741,10 @@ def test_policy_report_keeps_v15_positional_constructor_compatibility():
     assert report.graph_cycle_count == 0
     assert report.maximum_dependency_depth == 0
     assert report.forbid_dependency_cycles is False
+    assert report.missing_required_dependency_count == 0
+    assert report.missing_optional_dependency_count == 0
+    assert report.forbid_missing_required_dependencies is False
+    assert report.forbid_missing_optional_dependencies is False
     assert report.complete is True
     assert report.passed is True
 

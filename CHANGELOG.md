@@ -4,6 +4,19 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-12-31
+
+### Added
+
+- Add `forbid_missing_required_dependencies` and `forbid_missing_optional_dependencies` to `[tool.whypip]`.
+- Count unresolved required dependency references and unresolved optional-extra references independently in policy reports.
+- Report `missing-required-dependency` and `missing-optional-dependency` findings only when their corresponding policy is enabled.
+- Extend the public API, foreign-venv CLI contract, shared CI and clean-wheel validation for both missing-reference categories.
+
+### Changed
+
+- Preserve positional `PolicyReport` construction compatibility by appending missing-reference counts and policy flags as defaulted fields.
+
 ## [1.7.0] — 2026-12-31
 
 ### Added

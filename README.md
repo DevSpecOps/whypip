@@ -8,13 +8,13 @@
 
 **A zero-runtime-dependency Python dependency and environment inspector with a stable CLI and Python API for Python 3.9+.**
 
-whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also renders the full dependency graph as Unicode/ANSI trees or Graphviz DOT, compares foreign virtual environments, provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization and policy enforcement, including installed-distribution allowlists.
+whypip explains why a distribution is installed by tracing dependency paths from environment roots to a requested package. It also renders the full dependency graph as Unicode/ANSI trees or Graphviz DOT, compares foreign virtual environments, provides environment-health diagnostics, RECORD-based disk-footprint estimates, and AST-based import inventory with dependency synchronization and policy enforcement, including installed-distribution allowlists and missing-dependency integrity checks.
 
 > **Zero runtime dependencies are a release invariant.** The installed application uses only the Python standard library. Build, test, lint and security tools are development-only and are never declared as runtime dependencies.
 
 ## Status
 
-Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection and visualization, foreign-environment comparison, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, required/forbidden dependency policy and installed-distribution allowlists, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
+Install the latest stable release from PyPI with `python -m pip install whypip`. The stable CLI and top-level Python API provide dependency-graph inspection and visualization, foreign-environment comparison, PEP 440 and environment-health diagnostics, RECORD-based disk-footprint analysis, AST-based import inventory, dependency synchronization, required/forbidden dependency policy, installed-distribution allowlists and missing-reference integrity rules, and metadata-only inspection of foreign virtual environments. Runtime dependencies remain empty.
 
 ## CI and release validation
 
@@ -216,15 +216,19 @@ allowed_distributions = [
 ]
 max_dependency_depth = 8
 forbid_dependency_cycles = true
+forbid_missing_required_dependencies = true
+forbid_missing_optional_dependencies = false
 ```
 
-Supported settings are `max_paths` (positive integer), `doctor_strict` (boolean), `slim_max_mb` (finite non-negative decimal MB budget), `required_distributions`, `forbidden_distributions`, and `allowed_distributions`. All three rule arrays accept PEP 508 requirement strings, including PEP 440 version constraints and environment markers. Direct URLs, package extras and `extra` markers are rejected because selected extras cannot be inferred from installed metadata.
+Supported settings are `max_paths` (positive integer), `doctor_strict` (boolean), `slim_max_mb` (finite non-negative decimal MB budget), `max_dependency_depth` (positive integer), `forbid_dependency_cycles`, `forbid_missing_required_dependencies`, and `forbid_missing_optional_dependencies` (booleans), plus `required_distributions`, `forbidden_distributions`, and `allowed_distributions`. All three rule arrays accept PEP 508 requirement strings, including PEP 440 version constraints and environment markers. Direct URLs, package extras and `extra` markers in policy rules are rejected because selected extras cannot be inferred from installed metadata.
 
 When `allowed_distributions` is configured, every installed distribution must match at least one applicable rule. Multiple rules for the same package are alternatives; version specifiers constrain the installed version. A marker-conditioned rule only authorizes the package when that marker is true for the inspected environment. Inactive rules do not allow the package.
 
 `max_dependency_depth` limits dependency hops after strongly connected components (SCCs) are collapsed into one node. For example, `application → framework → runtime` has depth 2. `forbid_dependency_cycles = true` rejects each cyclic SCC, including self-loops. Cycle count is reported independently; SCC condensation keeps depth finite even when cycles are present.
 
-Run `whypip policy check` to evaluate these rules against the current environment, or use `--venv PATH` to inspect another virtual environment without activating it. `--config PATH` selects an alternate project policy file and `--json` emits `whypip.policy.v1`. Exit status `1` means a required, forbidden or allowlist rule failed, no rules are configured, or evaluation was incomplete; status `2` means configuration or inspection failed. An empty policy never produces a vacuous PASS. The evaluator is read-only and never installs or removes packages. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
+`missing_required_dependency_count` and `missing_optional_dependency_count` are always reported separately. `forbid_missing_required_dependencies = true` rejects unresolved unconditional requirements; `forbid_missing_optional_dependencies = true` rejects unresolved references declared for a provided extra (for example `extra == "docs"`). Installed METADATA does not record which extras were selected at installation time, so enabling the optional flag checks every extra declared by each installed distribution. Enable it only when all of those extras are in scope for the policy. The flags are independent, so optional documentation/test extras do not have to block a policy that only protects runtime dependencies.
+
+Run `whypip policy check` to evaluate these rules against the current environment, or use `--venv PATH` to inspect another virtual environment without activating it. `--config PATH` selects an alternate project policy file and `--json` emits `whypip.policy.v1`. Exit status `1` means a package, allowlist, graph-structure or enabled missing-reference rule failed, no rules are configured, or evaluation was incomplete; status `2` means configuration or inspection failed. An empty policy never produces a vacuous PASS. The evaluator is read-only and never installs or removes packages. The reader uses the standard library and supports Python 3.9; it does not add a TOML parsing runtime dependency.
 
 ## Foreign virtual environments
 
@@ -286,6 +290,7 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v1.5.0 — required/forbidden dependency policy checks, PEP 440 constraints, PEP 508 markers and `whypip.policy.v1` JSON (published on PyPI).
 - v1.6.0 — installed-distribution allowlists with per-package version constraints and marker-aware authorization (published on PyPI).
 - v1.7.0 — dependency graph maximum-depth and cycle policies using SCC-condensed graph structure (in development).
+- v1.8.0 — separate required/optional missing-dependency counts and opt-in integrity enforcement (in development).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 

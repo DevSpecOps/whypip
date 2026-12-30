@@ -57,7 +57,7 @@ with ZipFile(wheel) as archive:
     )
     metadata = Parser().parsestr(archive.read(metadata_name).decode("utf-8"))
     assert metadata.get("Name") == "whypip"
-    assert metadata.get("Version") == "1.7.0"
+    assert metadata.get("Version") == "1.8.0"
     assert metadata.get("Requires-Python") == ">=3.9"
     assert metadata.get_all("Requires-Dist", []) == []
     names = set(archive.namelist())
@@ -84,7 +84,7 @@ uv venv --python "$(command -v python)" "$TMP_ROOT/wheel-venv"
   "$TMP_ROOT/wheel-venv/bin/whypip" sync --check "$TMP_ROOT/import-smoke" --json > "$TMP_ROOT/sync.json"
   python -c 'import json,sys; i=json.load(open(sys.argv[1], encoding="utf-8")); s=json.load(open(sys.argv[2], encoding="utf-8")); assert i["schema_version"] == "whypip.imports.v1"; assert s["schema_version"] == "whypip.sync.v1" and s["passed"]; print("Imports and sync clean-wheel smoke checks passed")' "$TMP_ROOT/imports.json" "$TMP_ROOT/sync.json"
   VENV_ROOT="$TMP_ROOT/foreign-venv"
-  "$TMP_ROOT/wheel-venv/bin/python" -m venv "$VENV_ROOT"
+  "$TMP_ROOT/wheel-venv/bin/python" -m venv --without-pip "$VENV_ROOT"
   "$TMP_ROOT/wheel-venv/bin/whypip" --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-venv.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" doctor --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-doctor.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" slim --venv "$VENV_ROOT" --json > "$TMP_ROOT/foreign-slim.json"
@@ -151,7 +151,7 @@ PY
   POLICY_PASS="$TMP_ROOT/policy-pass.toml"
   cat > "$POLICY_PASS" <<'TOML'
 [tool.whypip]
-required_distributions = ["whypip>=1.7.0,<2"]
+required_distributions = ["whypip>=1.8.0,<2"]
 forbidden_distributions = ["whypip-wheel-never-installed"]
 TOML
   "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$POLICY_PASS" --json > "$TMP_ROOT/policy-pass.json"
@@ -236,6 +236,17 @@ for name, requirements in packages.items():
     ]
     lines.extend("Requires-Dist: " + requirement for requirement in requirements)
     (directory / "METADATA").write_text("\n".join(lines) + "\n", encoding="utf-8")
+directory = site / "whypip-policy-missing-1.0.dist-info"
+directory.mkdir()
+lines = [
+    "Metadata-Version: 2.1",
+    "Name: whypip-policy-missing",
+    "Version: 1.0",
+    "Provides-Extra: docs",
+    "Requires-Dist: whypip-policy-required-missing",
+    'Requires-Dist: whypip-policy-optional-missing; extra == "docs"',
+]
+(directory / "METADATA").write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
   GRAPH_POLICY_PASS="$TMP_ROOT/policy-graph-pass.toml"
   cat > "$GRAPH_POLICY_PASS" <<'TOML'
@@ -261,6 +272,29 @@ TOML
   set -e
   test "$GRAPH_CYCLE_STATUS" -eq 1
   python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert not d["summary"]["passed"] and d["summary"]["graph_cycle_count"] == 1 and any(f["code"] == "dependency-cycle" for f in d["findings"]); print("Clean-wheel dependency cycle rejection smoke check passed")' "$TMP_ROOT/policy-graph-cycles.json"
+  MISSING_POLICY_COUNTS="$TMP_ROOT/policy-missing-counts.toml"
+  cat > "$MISSING_POLICY_COUNTS" <<'TOML'
+[tool.whypip]
+required_distributions = ["whypip>=1.8.0,<2"]
+TOML
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$MISSING_POLICY_COUNTS" --json > "$TMP_ROOT/policy-missing-counts.json"
+  python -c 'import json,sys; s=json.load(open(sys.argv[1], encoding="utf-8"))["summary"]; assert s["passed"] and s["missing_required_dependency_count"] == 1 and s["missing_optional_dependency_count"] == 1; print("Clean-wheel missing required/optional dependency counts smoke check passed")' "$TMP_ROOT/policy-missing-counts.json"
+  MISSING_REQUIRED_POLICY="$TMP_ROOT/policy-missing-required.toml"
+  printf '[tool.whypip]\nforbid_missing_required_dependencies = true\n' > "$MISSING_REQUIRED_POLICY"
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$MISSING_REQUIRED_POLICY" --json > "$TMP_ROOT/policy-missing-required.json"
+  MISSING_REQUIRED_STATUS=$?
+  set -e
+  test "$MISSING_REQUIRED_STATUS" -eq 1
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["summary"]["missing_required_dependency_count"] == 1 and d["summary"]["missing_optional_dependency_count"] == 1 and [f["code"] for f in d["findings"]] == ["missing-required-dependency"]; print("Clean-wheel missing required dependency enforcement smoke check passed")' "$TMP_ROOT/policy-missing-required.json"
+  MISSING_OPTIONAL_POLICY="$TMP_ROOT/policy-missing-optional.toml"
+  printf '[tool.whypip]\nforbid_missing_optional_dependencies = true\n' > "$MISSING_OPTIONAL_POLICY"
+  set +e
+  "$TMP_ROOT/wheel-venv/bin/whypip" policy check --config "$MISSING_OPTIONAL_POLICY" --json > "$TMP_ROOT/policy-missing-optional.json"
+  MISSING_OPTIONAL_STATUS=$?
+  set -e
+  test "$MISSING_OPTIONAL_STATUS" -eq 1
+  python -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert d["summary"]["missing_required_dependency_count"] == 1 and d["summary"]["missing_optional_dependency_count"] == 1 and [f["code"] for f in d["findings"]] == ["missing-optional-dependency"]; print("Clean-wheel missing optional-extra dependency enforcement smoke check passed")' "$TMP_ROOT/policy-missing-optional.json"
   "$TMP_ROOT/wheel-venv/bin/whypip" graph --root whypip --format dot > "$TMP_ROOT/graph.dot"
   python -c 'from pathlib import Path; import sys; d=Path(sys.argv[1]).read_text(encoding="utf-8"); assert d.startswith("digraph whypip {") and d.endswith("}" + chr(10)); print("Clean-wheel Graphviz DOT smoke check passed")' "$TMP_ROOT/graph.dot"
   "$TMP_ROOT/wheel-venv/bin/python" - "$TMP_ROOT/wheel-venv" <<'PY'
@@ -270,7 +304,7 @@ from whypip import Policy, check_policy, inspect_doctor, inspect_graph, inspect_
 
 graph = inspect_graph()
 assert graph.distributions
-assert check_policy(Policy(required_distributions=("whypip>=1.7.0,<2",)), graph).passed
+assert check_policy(Policy(required_distributions=("whypip>=1.8.0,<2",)), graph).passed
 assert inspect_doctor().distribution_count >= 1
 assert inspect_slim().distribution_count >= 1
 snapshot = inspect_venv(sys.argv[1])
