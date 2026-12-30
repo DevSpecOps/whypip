@@ -4,6 +4,18 @@ All notable changes to whypip are documented here.
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-30
+
+### Changed
+
+- Compact optional extra-conditioned requirements into per-package/per-extra summaries in the default terminal graph tree, instead of expanding every optional and missing optional reference.
+- Split terminal graph statistics into installed optional references, missing required dependencies and missing optional dependencies.
+
+### Added
+
+- Add `--include-optional` to expand optional installed and missing requirements in human-readable tree output.
+- Keep JSON and Graphviz DOT fully detailed regardless of `--include-optional`; the flag changes only terminal tree presentation.
+
 ## [1.3.0] — 2026-12-30
 
 ### Added

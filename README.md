@@ -76,6 +76,8 @@ The development sync command creates .venv when absent, installs whypip as an ed
     whypip graph --root fastapi
     whypip graph --root fastapi --no-color
     whypip graph --root fastapi --ascii
+    whypip graph --root setuptools
+    whypip graph --root setuptools --include-optional
     whypip graph --root fastapi --format dot > dependencies.dot
     whypip graph --format json
     whypip graph --venv /path/to/.venv --root fastapi
@@ -120,7 +122,9 @@ The environment summary uses `whypip.summary.v1`; `whypip graph --format json` u
 
 The default tree uses Unicode connectors when the output encoding supports them and falls back to ASCII automatically on legacy consoles. ANSI color is enabled automatically only for an interactive terminal; `NO_COLOR` disables it. Use `--color` or `--no-color` to override detection, and `--ascii` for terminals or logs that cannot display tree characters. Shared dependencies are marked as already expanded, cycles are explicitly identified, and source strongly-connected components are retained as graph roots.
 
-Optional extra-conditioned requirements are shown as conditional references, not expanded as unconditional dependencies. Missing requirements are shown separately from installed packages. This avoids implying that an extra was selected when installed metadata cannot establish that fact.
+By default, optional extra-conditioned requirements are compacted per owning package into an `Optional extras` summary, for example `docs (12 optional requirements)`. They are not expanded into dozens of speculative missing-package lines. The tree summary separates installed optional references, missing required dependencies and missing optional dependencies so that extras do not make an otherwise healthy environment look broken.
+
+Use `--include-optional` to expand every optional installed and missing requirement in the terminal tree. This flag affects only the human-readable tree: JSON and Graphviz DOT always retain the complete graph, including optional and missing optional edges, regardless of the flag. Extras remain conditional because installed metadata cannot prove which extras were selected during installation.
 
 Use `--format json` for the versioned `whypip.graph.v1` interchange schema or `--format dot` to export Graphviz DOT. Both formats are generated from the same graph model; Graphviz is not a runtime dependency.
 
@@ -241,7 +245,8 @@ The wheel declares Requires-Python >=3.9 and an empty Requires-Dist set. Tests u
 - v1.0.0 — stable Python API, policy configuration, metadata-only foreign-venv inspection and compatibility guarantees (published on PyPI).
 - v1.1.0 — metadata-only virtual-environment comparison, PEP 440-aware version matching and `whypip.compare.v1` JSON output (published on PyPI).
 - v1.2.0 — dependency graph rendering in ANSI/Unicode terminals, plain text and Graphviz/DOT export (published on PyPI).
-- v1.3.0 — structural dependency-graph comparison, shared-relationship reporting and `whypip.graph-diff.v1` output (in development).
+- v1.3.0 — structural dependency-graph comparison, shared-relationship reporting and `whypip.graph-diff.v1` output (published on PyPI).
+- v1.4.0 — compact optional-extra graph summaries, `--include-optional` expansion and separate required/optional missing counts (in development).
 
 See the [detailed roadmap](docs/architecture/roadmap.md), [architecture](docs/architecture/architecture.md), [compatibility policy](docs/compatibility.md) and [release policy](docs/release-policy.md).
 

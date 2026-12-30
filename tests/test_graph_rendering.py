@@ -44,20 +44,24 @@ def make_graph():
     )
 
 
-def test_tree_renders_cycles_shared_nodes_optional_and_missing_edges():
+def test_tree_renders_cycles_shared_nodes_and_required_missing_edges():
     output = render_dependency_tree(make_graph(), color=False)
 
     assert "alpha==1.0 [root cycle component: alpha, beta]" in output
     assert "[cycle → alpha]" in output
     assert "shared==1.0 [shared; already expanded]" in output
-    assert "doc-tool==1.0 [optional, extra=docs]" in output
+    assert "Optional extras: docs (2 optional requirements)" in output
+    assert "doc-tool==1.0 [optional, extra=docs]" not in output
     assert "missing-core [missing required]" in output
-    assert "missing-doc-tool [missing optional, extra=docs]" in output
+    assert "missing-doc-tool [missing optional, extra=docs]" not in output
+    assert "Packages: 6 | active edges: 5 | optional references: 1 | missing required: 1 | missing optional: 1" in output
     assert "Direction: requiring package -> dependency" in output
 
 
 def test_tree_root_filters_to_active_dependency_closure():
-    output = render_dependency_tree(make_graph(), root="application", color=False)
+    output = render_dependency_tree(
+        make_graph(), root="application", color=False, include_optional=True
+    )
 
     assert "application==1.0 [selected root]" in output
     assert "framework==1.0" in output
@@ -65,6 +69,62 @@ def test_tree_root_filters_to_active_dependency_closure():
     assert "doc-tool==1.0 [optional, extra=docs]" in output
     assert "alpha==1.0" not in output
     assert "beta==1.0" not in output
+
+
+def test_tree_root_compacts_optional_references_without_hiding_active_packages():
+    output = render_dependency_tree(
+        make_graph(), root="application", color=False
+    )
+
+    assert "application==1.0 [selected root]" in output
+    assert "framework==1.0" in output
+    assert "Optional extras: docs (2 optional requirements)" in output
+    assert "doc-tool==1.0 [optional, extra=docs]" not in output
+    assert "missing-doc-tool [missing optional, extra=docs]" not in output
+    assert "Packages: 3 | active edges: 3 | optional references: 1 | missing required: 1 | missing optional: 1" in output
+
+
+def test_tree_include_optional_expands_installed_and_missing_extras():
+    output = render_dependency_tree(
+        make_graph(), root="application", color=False, include_optional=True
+    )
+
+    assert "doc-tool==1.0 [optional, extra=docs]" in output
+    assert "missing-doc-tool [missing optional, extra=docs]" in output
+    assert "Optional extras:" not in output
+    assert "missing required: 1 | missing optional: 1" in output
+
+
+def test_tree_compacts_optional_requirements_per_extra():
+    graph = build_graph(
+        [
+            FakeDistribution(
+                "setuptools",
+                requires=[
+                    'pytest; extra == "testing"',
+                    'wheel; extra == "testing"',
+                    'build; extra == "testing"',
+                    'sphinx; extra == "docs"',
+                    'furo; extra == "docs"',
+                ],
+                extras=["testing", "docs"],
+            ),
+            FakeDistribution("pytest"),
+            FakeDistribution("wheel"),
+        ]
+    )
+
+    output = render_dependency_tree(graph, color=False)
+
+    assert "Optional extras: docs (2 optional requirements), testing (3 optional requirements)" in output
+    assert "pytest==1.0 [optional" not in output
+    assert "build [missing optional" not in output
+    assert "Packages: 3 | active edges: 0 | optional references: 2 | missing required: 0 | missing optional: 3" in output
+
+    expanded = render_dependency_tree(graph, color=False, include_optional=True)
+    assert "pytest==1.0 [optional, extra=testing]" in expanded
+    assert "build [missing optional, extra=testing]" in expanded
+    assert "sphinx [missing optional, extra=docs]" in expanded
 
 
 def test_tree_output_is_deterministic_and_supports_ascii_connectors():
@@ -179,12 +239,34 @@ def test_cli_graph_supports_tree_json_and_dot(monkeypatch, capsys):
     assert main(["graph", "--root", "application", "--no-color"]) == 0
     tree = capsys.readouterr().out
     assert "application==1.0 [selected root]" in tree
+    assert "Optional extras: docs (2 optional requirements)" in tree
     assert "\x1b[" not in tree
+
+    assert main(
+        ["graph", "--root", "application", "--no-color", "--include-optional"]
+    ) == 0
+    expanded_tree = capsys.readouterr().out
+    assert "doc-tool==1.0 [optional, extra=docs]" in expanded_tree
+    assert "missing-doc-tool [missing optional, extra=docs]" in expanded_tree
+    assert "Optional extras:" not in expanded_tree
 
     assert main(["graph", "--root", "application", "--format", "json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["schema_version"] == "whypip.graph.v1"
     assert payload["found"] is True
+
+    assert main(
+        [
+            "graph",
+            "--root",
+            "application",
+            "--format",
+            "json",
+            "--include-optional",
+        ]
+    ) == 0
+    payload_with_optional_flag = json.loads(capsys.readouterr().out)
+    assert payload_with_optional_flag == payload
 
     assert main(["graph", "--root", "application", "--format", "dot"]) == 0
     assert capsys.readouterr().out.startswith("digraph whypip {")

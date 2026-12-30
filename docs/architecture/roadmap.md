@@ -53,8 +53,15 @@
 - Expose deterministic JSON and Graphviz/DOT renderers from the same graph model.
 - Report conditional/extras edges with their evaluation status instead of presenting uncertain dependencies as definite.
 
-## v1.3.0 — Dependency graph diff (in development)
+## v1.3.0 — Dependency graph diff (released)
 
 - Compare graph structure across environments or snapshots.
 - Identify added, removed and rewired dependency edges and changed shared-dependency relationships.
 - Keep graph-diff output deterministic and machine-readable.
+
+## v1.4.0 — Optional dependency graph views (in development)
+
+- Keep complete optional-edge and missing-optional information in graph JSON and DOT.
+- Compact terminal optional requirements into per-extra summaries by default.
+- Add --include-optional to expand all conditional installed/missing requirements.
+- Separate missing required and missing optional counts in terminal graph statistics.

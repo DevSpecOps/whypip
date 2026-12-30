@@ -154,6 +154,26 @@ def main() -> int:
     )
     if "whypip==" not in tree.stdout or chr(27) + "[" in tree.stdout:
         raise RuntimeError("Dependency graph tree output is missing or unexpectedly colored.")
+    optional_tree = run(
+        [
+            *module_cli,
+            "graph",
+            "--root",
+            "whypip",
+            "--no-color",
+            "--include-optional",
+        ],
+        label="dependency graph expanded optional tree",
+    )
+    if "whypip==" not in optional_tree.stdout:
+        raise RuntimeError("Expanded optional dependency graph tree output is missing.")
+    full_graph_json = json_command(
+        module_cli,
+        ["graph", "--root", "whypip", "--format", "json", "--include-optional"],
+        "whypip.graph.v1",
+    )
+    if full_graph_json != graph_json:
+        raise RuntimeError("--include-optional must not change the complete JSON graph.")
     dot = run(
         [*module_cli, "graph", "--root", "whypip", "--format", "dot"],
         label="dependency graph DOT",
@@ -161,7 +181,7 @@ def main() -> int:
     if not dot.stdout.startswith("digraph whypip {") or not dot.stdout.endswith("}" + chr(10)):
         raise RuntimeError("Dependency graph DOT output is malformed.")
     print("PASS: doctor, slim, imports, sync and versioned JSON schemas")
-    print("PASS: tree, JSON and DOT dependency graph renderers")
+    print("PASS: compact/expanded tree, complete JSON and DOT dependency graph renderers")
 
     if not inspect_graph().distributions:
         raise RuntimeError("Public inspect_graph() returned an empty environment.")
