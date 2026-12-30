@@ -167,6 +167,17 @@ def _paint(value: str, code: str, enabled: bool) -> str:
     return "\x1b[{0}m{1}\x1b[0m".format(code, value)
 
 
+def _supports_unicode_tree() -> bool:
+    encoding = getattr(sys.stdout, "encoding", None)
+    if encoding is None:
+        return True
+    try:
+        "├── └── │   →".encode(encoding)
+    except (LookupError, UnicodeEncodeError):
+        return False
+    return True
+
+
 def render_dependency_tree(
     graph: DependencyGraph,
     root: Optional[str] = None,
@@ -180,6 +191,7 @@ def render_dependency_tree(
         if color is None
         else color
     )
+    ascii_only = ascii_only or not _supports_unicode_tree()
     included = _reachable_nodes(graph, root)
     active_by_source: Dict[str, List[str]] = {
         name: [] for name in included

@@ -113,7 +113,7 @@ The environment summary uses `whypip.summary.v1`; `whypip graph --format json` u
 
 `whypip graph` renders the installed graph using the same `DependencyGraph` model as dependency explanations. Edges point from the package that declares a requirement to the required package. `--root PACKAGE` limits the view to that package and its active dependency closure.
 
-The default tree uses Unicode connectors. ANSI color is enabled automatically only for an interactive terminal; `NO_COLOR` disables it. Use `--color` or `--no-color` to override detection, and `--ascii` for terminals or logs that cannot display tree characters. Shared dependencies are marked as already expanded, cycles are explicitly identified, and source strongly-connected components are retained as graph roots.
+The default tree uses Unicode connectors when the output encoding supports them and falls back to ASCII automatically on legacy consoles. ANSI color is enabled automatically only for an interactive terminal; `NO_COLOR` disables it. Use `--color` or `--no-color` to override detection, and `--ascii` for terminals or logs that cannot display tree characters. Shared dependencies are marked as already expanded, cycles are explicitly identified, and source strongly-connected components are retained as graph roots.
 
 Optional extra-conditioned requirements are shown as conditional references, not expanded as unconditional dependencies. Missing requirements are shown separately from installed packages. This avoids implying that an extra was selected when installed metadata cannot establish that fact.
 

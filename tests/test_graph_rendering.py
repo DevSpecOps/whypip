@@ -78,6 +78,22 @@ def test_tree_output_is_deterministic_and_supports_ascii_connectors():
     assert "→" not in first
 
 
+def test_tree_falls_back_to_ascii_for_legacy_stdout_encoding(monkeypatch):
+    class LegacyTerminal:
+        encoding = "cp1252"
+
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr("whypip.render.sys.stdout", LegacyTerminal())
+    output = render_dependency_tree(make_graph())
+
+    assert "|-- " in output
+    assert "\\-- " in output
+    assert "├── " not in output
+    assert "→" not in output
+
+
 def test_tree_color_can_be_forced_and_disabled(monkeypatch):
     graph = make_graph()
     colored = render_dependency_tree(graph, root="application", color=True)

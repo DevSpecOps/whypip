@@ -28,7 +28,7 @@ PEP 503 canonicalization collapses runs of separators and lowercases names. PyYA
 
 The `graph` command consumes the existing `DependencyGraph` snapshot. Edges remain directed from requiring distributions to dependencies. The terminal renderer walks source SCC roots iteratively, expands a shared node once, labels subsequent references as shared, marks cycle-closing edges, and does not recursively expand conditional extra edges. Missing required and missing optional references are visible but never represented as installed distributions. The selected-root view is the active dependency closure plus conditional references declared by nodes in that closure.
 
-Automatic ANSI color is restricted to TTY output and is disabled by `NO_COLOR`; callers can force or disable color. ASCII connectors are available as a portable fallback. JSON output uses the deterministic `whypip.graph.v1` schema. Graphviz DOT is emitted directly from that same graph data and has no Graphviz runtime dependency.
+Automatic ANSI color is restricted to TTY output and is disabled by `NO_COLOR`; callers can force or disable color. Unicode connectors are used only when `sys.stdout.encoding` can encode them; legacy console encodings fall back to ASCII automatically, and callers can also force ASCII. JSON output uses the deterministic `whypip.graph.v1` schema. Graphviz DOT is emitted directly from that same graph data and has no Graphviz runtime dependency.
 
 ## Doctor and root-evidence contract
 
